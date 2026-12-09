@@ -7,10 +7,7 @@ import {
   Lock,
   Shield,
   AlertCircle,
-  Youtube,
-  Instagram,
   RefreshCw,
-  ChevronsDown,
   Volume2,
   VolumeX,
   Play,
@@ -438,13 +435,13 @@ export function KidsFeedView() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={loadFeed}
               disabled={loading}
               title="Refresh filtered Shorts & Reels"
-              className="flex h-8 w-8 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:bg-amber-50 disabled:opacity-50"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:bg-amber-50 disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -459,10 +456,10 @@ export function KidsFeedView() {
                   router.push("/parent");
                 }
               }}
-              className="flex items-center gap-1 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"
             >
               <Lock className="h-3.5 w-3.5 text-amber-600" />
-              {feed?.isParentLoggedIn ? "Parent" : "Parent Login"}
+              {feed?.isParentLoggedIn ? "Parent" : "Login"}
             </button>
           </div>
         </div>
@@ -624,44 +621,19 @@ export function KidsFeedView() {
                 )}
               </div>
 
-              {/* Bottom Caption Overlay */}
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-4 pb-3.5 pt-12 text-white">
-                <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold backdrop-blur-sm">
-                    {currentVideo.platform === "YOUTUBE" ? (
-                      <Youtube className="h-3 w-3 text-red-400" />
-                    ) : (
-                      <Instagram className="h-3 w-3 text-pink-400" />
-                    )}
-                    {currentVideo.platform === "YOUTUBE" ? "Short" : "Reel"}
-                  </span>
-                  <span className="rounded-full bg-amber-400/25 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                    {currentVideo.language}
-                  </span>
-                  <span className="rounded-full bg-emerald-400/25 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                    {currentVideo.isLiveDiscovered
-                      ? "Live Filtered"
-                      : "Parent Approved"}
-                  </span>
-                </div>
-
-                <h2 className="line-clamp-2 text-sm font-bold leading-snug">
+              {/* Minimal Bottom Caption Overlay (No status/language/platform pills, no swipe prompt) */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-4 pb-3 pt-8 text-white">
+                <h2 className="line-clamp-2 text-sm font-bold leading-snug drop-shadow">
                   {currentVideo.title}
                 </h2>
-                <p className="mt-0.5 text-[11px] text-stone-300">
-                  {currentVideo.creatorName} • {currentVideo.theme}
-                </p>
-
-                <div className="mt-2.5 flex items-center justify-between border-t border-white/15 pt-2 text-[11px]">
-                  <span className="inline-flex items-center gap-1 font-semibold text-amber-300">
-                    <ChevronsDown className="h-3.5 w-3.5 animate-bounce" />
-                    Swipe up anywhere for next
-                    {fetchingMore ? " (loading more...)" : ""}
+                <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-stone-200">
+                  <span className="truncate drop-shadow">
+                    {currentVideo.creatorName}
                   </span>
                   <button
                     type="button"
                     onClick={() => setFallbackActive((prev) => !prev)}
-                    className="pointer-events-auto text-[10px] font-medium text-white/75 underline-offset-2 hover:text-white hover:underline"
+                    className="pointer-events-auto shrink-0 text-[10px] font-medium text-white/75 underline-offset-2 hover:text-white hover:underline"
                   >
                     {fallbackActive ? "Retry embed" : "Not loading?"}
                   </button>
