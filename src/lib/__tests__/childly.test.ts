@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseVideoUrl, normalizeBlocklistValue } from "../video-url";
+import {
+  evaluateVideoEligibility,
+  getEligibleVideosForDay,
+  FilterableVideo,
+  ScheduleFilterConfig,
+  ActiveBlockRule,
+} from "../filter-engine";
+
+test("parseVideoUrl normalizes YouTube Shorts, youtu.be, and embed URLs", () => {
+  const shorts = parseVideoUrl("https://www.youtube.com/shorts/Tf1sAMgOkJc?feature=share");
+  assert.equal(shorts.platform, "YOUTUBE");
+  assert.equal(shorts.externalId, "Tf1sAMgOkJc");
+  assert.equal(
+    shorts.embedUrl,
+    "https://www.youtube.com/embed/Tf1sAMgOkJc?rel=0&modestbranding=1&playsinline=1"
+  );
+
+  const shortLink = parseVideoUrl("https://youtu.be/kouIMJT4hoc");
+  assert.equal(shortLink.platform, "YOUTUBE");
+  assert.equal(shortLink.externalId, "kouIMJT4hoc");
+
+  const embedLink = parseVideoUrl("https://www.youtube.com/embed/CBOEMcqZ4Fs");
+  assert.equal(embedLink.platform, "YOUTUBE");
+  assert.equal(embedLink.externalId, "CBOEMcqZ4Fs");
+});
+
+test("parseVideoUrl rejects long-form YouTube /watch videos and Instagram /p/ posts", () => {
+  assert.throws(() => parseVideoUrl("https://www.youtube.com/watch?v=M7lc1UVf-VE"));
+  assert.throws(() => parseVideoUrl("https://www.instagram.com/p/C8Post12345/"));
+});
+
+test("parseVideoUrl normalizes Instagram Reel URLs", () => {
+  const reel = parseVideoUrl("https://www.instagram.com/reel/C8Knowledge01/?igsh=xyz");
+  assert.equal(reel.platform, "INSTAGRAM");
+  assert.equal(reel.externalId, "C8Knowledge01");
+  assert.equal(reel.embedUrl, "https://www.instagram.com/reel/C8Knowledge01/embed/");
+});
+
+test("parseVideoUrl rejects unsupported domains", () => {
+  assert.throws(() => parseVideoUrl("https://tiktok.com/@user/video/123"));
+  assert.throws(() => parseVideoUrl("not a url"));
+});
+
+test("normalizeBlocklistValue extracts external ID when given a Shorts/Reel URL", () => {
+  assert.equal(
+    normalizeBlocklistValue("VIDEO_ID", "https://youtube.com/shorts/dQw4w9WgXcQ"),
+    "dQw4w9WgXcQ"
+  );
+  assert.equal(normalizeBlocklistValue("KEYWORD", "  Prank  "), "prank");
+});
+
+test("filter engine blocks unapproved, off-theme, and blocklisted Shorts/Reels", () => {
+  const schedule: ScheduleFilterConfig = {
+    dayOfWeek: "MONDAY",
+    themes: JSON.stringify(["Knowledge & General Awareness"]),
+    allowedLanguages: JSON.stringify(["ENGLISH", "MARATHI"]),
+    allowedPlatforms: JSON.stringify(["YOUTUBE", "INSTAGRAM"]),
+  };
+
+  const rules: ActiveBlockRule[] = [
+    { id: "r1", ruleType: "KEYWORD", value: "prank", isActive: true },
+    { id: "r2", ruleType: "CREATOR", value: "@badchannel", isActive: true },
+    { id: "r3", ruleType: "VIDEO_ID", value: "blocked123", isActive: true },
+  ];
+
+  const baseVideo: FilterableVideo = {
+    id: "v1",
+    platform: "YOUTUBE",
+    externalId: "good1234567",
+    sourceUrl: "https://www.youtube.com/shorts/good1234567",
+    embedUrl: "https://www.youtube.com/embed/good1234567",
+    title: "5 Amazing Space Facts for Kids",
+    creatorName: "Gappu Goo",
+    theme: "Knowledge & General Awareness",
+    language: "ENGLISH",
+    ageGroup: "8-12",
+    durationSeconds: 45,
+    approvalStatus: "APPROVED",
+    tags: "space,knowledge",
+  };
+
+  const pendingVideo: FilterableVideo = {
+    ...baseVideo,
+    id: "v2",
+    externalId: "pend1234567",
+    approvalStatus: "PENDING",
+  };
+
+  const wrongDayVideo: FilterableVideo = {
+    ...baseVideo,
+    id: "v3",
+    externalId: "hist1234567",
+    theme: "History & Heritage",
+  };
+
+  const keywordBlockedVideo: FilterableVideo = {
+    ...baseVideo,
+    id: "v4",
+    externalId: "prnk1234567",
+    title: "Funny Classroom Prank",
+  };
+
+  const creatorBlockedVideo: FilterableVideo = {
+    ...baseVideo,
+    id: "v5",
+    externalId: "crtr1234567",
+    creatorName: "BadChannel",
+  };
+
+  const idBlockedVideo: FilterableVideo = {
+    ...baseVideo,
+    id: "v6",
+    externalId: "blocked123",
+  };
+
+  const hindiFilteredVideo: FilterableVideo = {
+    ...baseVideo,
+    id: "v7",
+    externalId: "hnd1234567",
+    language: "HINDI",
+  };
+
+  assert.equal(evaluateVideoEligibility(baseVideo, schedule, rules).eligible, true);
+  assert.equal(evaluateVideoEligibility(pendingVideo, schedule, rules).eligible, false);
+  assert.equal(evaluateVideoEligibility(wrongDayVideo, schedule, rules).eligible, false);
+  assert.equal(evaluateVideoEligibility(keywordBlockedVideo, schedule, rules).eligible, false);
+  assert.equal(evaluateVideoEligibility(creatorBlockedVideo, schedule, rules).eligible, false);
+  assert.equal(evaluateVideoEligibility(idBlockedVideo, schedule, rules).eligible, false);
+  assert.equal(evaluateVideoEligibility(hindiFilteredVideo, schedule, rules).eligible, false);
+
+  const eligible = getEligibleVideosForDay(
+    [
+      baseVideo,
+      pendingVideo,
+      wrongDayVideo,
+      keywordBlockedVideo,
+      creatorBlockedVideo,
+      idBlockedVideo,
+      hindiFilteredVideo,
+    ],
+    schedule,
+    rules
+  );
+  assert.deepEqual(
+    eligible.map((v) => v.id),
+    ["v1"]
+  );
+});

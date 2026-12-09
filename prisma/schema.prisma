@@ -1,0 +1,73 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ParentSettings {
+  id                   Int      @id @default(1)
+  pinCode              String   @default("1234")
+  dailyClipLimit       Int      @default(0) // 0 = unlimited (no watch count cap)
+  liveDiscoveryEnabled Boolean  @default(true)
+  testDayOverride      String?
+  updatedAt            DateTime @updatedAt
+}
+
+model WeeklySchedule {
+  id                     String   @id @default(cuid())
+  dayOfWeek              String   @unique
+  themes                 String   // JSON string array of theme names
+  allowedLanguages       String   // JSON string array e.g. ["MARATHI","HINDI","ENGLISH"]
+  allowedPlatforms       String   // JSON string array e.g. ["YOUTUBE","INSTAGRAM"]
+  dailyClipLimitOverride Int?
+  description            String?
+  updatedAt              DateTime @updatedAt
+}
+
+model Video {
+  id              String     @id @default(cuid())
+  platform        String     // "YOUTUBE" | "INSTAGRAM"
+  externalId      String     // Normalized YouTube ID or Instagram Reel shortcode
+  sourceUrl       String
+  embedUrl        String
+  title           String
+  creatorName     String
+  theme           String
+  language        String     // "MARATHI" | "HINDI" | "ENGLISH"
+  ageGroup        String     @default("6-12")
+  durationSeconds Int        @default(45)
+  approvalStatus  String     @default("PENDING") // "APPROVED" | "PENDING" | "BLOCKED"
+  tags            String     @default("") // Comma-separated lowercase tags
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  watchLogs       WatchLog[]
+
+  @@unique([platform, externalId])
+}
+
+model BlocklistRule {
+  id        String   @id @default(cuid())
+  ruleType  String   // "VIDEO_ID" | "CREATOR" | "KEYWORD"
+  value     String
+  reason    String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model WatchLog {
+  id          String   @id @default(cuid())
+  videoId     String?
+  video       Video?   @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  externalId  String?
+  platform    String   @default("YOUTUBE")
+  title       String   @default("")
+  creatorName String   @default("")
+  sourceUrl   String   @default("")
+  dayOfWeek   String
+  watchDate   String   // YYYY-MM-DD
+  theme       String
+  watchedAt   DateTime @default(now())
+}
