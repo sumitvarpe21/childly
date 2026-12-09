@@ -30,6 +30,7 @@ import {
   LANGUAGES,
   PLATFORMS,
 } from "@/lib/constants";
+import { evaluateVideoEligibility } from "@/lib/filter-engine";
 import { parseVideoUrl } from "@/lib/video-url";
 import { PinLockModal } from "./PinLockModal";
 
@@ -105,9 +106,39 @@ interface WatchSummary {
 
 type TabKey = "catalog" | "schedule" | "blocklist" | "activity";
 
+function recomputeAnnotations(
+  videoList: AnnotatedVideo[],
+  schedules: ScheduleItem[],
+  rules: BlockRuleItem[],
+  effectiveDay: DayOfWeek
+): AnnotatedVideo[] {
+  const daySch = schedules.find((s) => s.dayOfWeek === effectiveDay);
+  const scheduleCfg = daySch
+    ? {
+        dayOfWeek: daySch.dayOfWeek,
+        themes: JSON.stringify(daySch.themes),
+        allowedLanguages: JSON.stringify(daySch.allowedLanguages),
+        allowedPlatforms: JSON.stringify(daySch.allowedPlatforms),
+        description: daySch.description,
+      }
+    : null;
+
+  return videoList.map((v) => {
+    const res = evaluateVideoEligibility(v, scheduleCfg, rules);
+    return {
+      ...v,
+      eligibleToday: res.eligible,
+      blockedByRules: res.blockedByRules,
+      filterReasons: res.reasons,
+    };
+  });
+}
+
 export function ParentDashboardView() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("catalog");
+  const [savingDay, setSavingDay] = useState<DayOfWeek | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
   );
@@ -149,37 +180,36 @@ export function ParentDashboardView() {
 
   function showToast(type: "ok" | "err", text: string) {
     setToast({ type, text });
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 2800);
   }
 
-  const loadAllData = useCallback(async () => {
-    const [settingsRes, schedulesRes, videosRes, rulesRes, watchRes] =
-      await Promise.all([
-        fetch("/api/settings", { cache: "no-store" }),
-        fetch("/api/schedules", { cache: "no-store" }),
-        fetch("/api/videos", { cache: "no-store" }),
-        fetch("/api/blocklist", { cache: "no-store" }),
-        fetch("/api/watch-logs", { cache: "no-store" }),
-      ]);
-
-    if (videosRes.status === 401) {
-      setAuthorized(false);
-      return;
+  // Single-request bootstrap load (replaces 5 parallel API calls)
+  const loadBootstrap = useCallback(async () => {
+    setLoadingData(true);
+    try {
+      const localTestDay =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("childly_test_day")
+          : null;
+      const qs = localTestDay
+        ? `?testDay=${encodeURIComponent(localTestDay)}`
+        : "";
+      const res = await fetch(`/api/parent/bootstrap${qs}`, {
+        cache: "no-store",
+      });
+      if (res.status === 401) {
+        setAuthorized(false);
+        return;
+      }
+      const data = await res.json();
+      setSettings(data.settings);
+      setSchedules(data.schedules ?? []);
+      setVideos(data.videos ?? []);
+      setRules(data.rules ?? []);
+      setWatchSummary(data.watchSummary ?? null);
+    } finally {
+      setLoadingData(false);
     }
-
-    const [sData, schData, vData, rData, wData] = await Promise.all([
-      settingsRes.json(),
-      schedulesRes.json(),
-      videosRes.json(),
-      rulesRes.json(),
-      watchRes.json(),
-    ]);
-
-    setSettings(sData);
-    setSchedules(schData.schedules ?? []);
-    setVideos(vData.videos ?? []);
-    setRules(rData.rules ?? []);
-    setWatchSummary(wData);
   }, []);
 
   useEffect(() => {
@@ -188,11 +218,11 @@ export function ParentDashboardView() {
       .then((d) => {
         setAuthorized(Boolean(d.authorized));
         if (d.authorized) {
-          loadAllData();
+          loadBootstrap();
         }
       })
       .catch(() => setAuthorized(false));
-  }, [loadAllData]);
+  }, [loadBootstrap]);
 
   // Live URL preview when adding a video
   const urlPreview = useMemo(() => {
@@ -227,12 +257,46 @@ export function ParentDashboardView() {
     setAuthorized(false);
   }
 
+  // Per-device Test-Day Simulator (never touches global DB — instant 0ms switch!)
+  function handleDeviceTestDayChange(val: string) {
+    const nextOverride = (val || null) as DayOfWeek | null;
+    if (nextOverride) {
+      window.localStorage.setItem("childly_test_day", nextOverride);
+      document.cookie = `childly_test_day=${nextOverride}; path=/; max-age=86400; SameSite=Lax`;
+    } else {
+      window.localStorage.removeItem("childly_test_day");
+      document.cookie = "childly_test_day=; path=/; max-age=0; SameSite=Lax";
+    }
+
+    if (settings) {
+      const nextEffective = nextOverride ?? settings.liveDay;
+      setSettings({
+        ...settings,
+        testDayOverride: nextOverride,
+        effectiveDay: nextEffective,
+      });
+      setVideos((prev) =>
+        recomputeAnnotations(prev, schedules, rules, nextEffective)
+      );
+      showToast(
+        "ok",
+        nextOverride
+          ? `Simulating ${DAY_LABELS[nextOverride]} on this device only.`
+          : "Switched back to this device's live day."
+      );
+    }
+  }
+
   async function handleUpdateSettings(patch: {
-    dailyClipLimit?: number;
     liveDiscoveryEnabled?: boolean;
-    testDayOverride?: string | null;
     newPinCode?: string;
   }) {
+    if (patch.liveDiscoveryEnabled !== undefined && settings) {
+      setSettings({
+        ...settings,
+        liveDiscoveryEnabled: patch.liveDiscoveryEnabled,
+      });
+    }
     const res = await fetch("/api/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -241,19 +305,28 @@ export function ParentDashboardView() {
     const data = await res.json();
     if (!res.ok) {
       showToast("err", data.error || "Failed to update settings");
+      loadBootstrap();
       return;
     }
-    setSettings(data);
+    setSettings((prev) =>
+      prev
+        ? {
+            ...prev,
+            liveDiscoveryEnabled: data.liveDiscoveryEnabled,
+          }
+        : data
+    );
     if (patch.newPinCode) setNewPinInput("");
     showToast("ok", "Settings saved.");
-    await loadAllData();
   }
 
   async function handleResetTodayWatchCount() {
+    setWatchSummary((prev) =>
+      prev ? { ...prev, clipsWatchedToday: 0, todayLogs: [] } : prev
+    );
     const res = await fetch("/api/watch-logs", { method: "DELETE" });
     if (res.ok) {
-      showToast("ok", "Today's watch count reset to 0.");
-      await loadAllData();
+      showToast("ok", "Today's watch activity cleared.");
     }
   }
 
@@ -275,59 +348,90 @@ export function ParentDashboardView() {
     });
     const data = await res.json();
     if (!res.ok) {
-      showToast("err", data.error || "Could not add video.");
+      showToast("err", data.error || "Could not add Short / Reel.");
       return;
     }
+    const created: AnnotatedVideo = {
+      ...data.video,
+      eligibleToday: false,
+      blockedByRules: [],
+      filterReasons: [],
+    };
+    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
+    setVideos((prev) =>
+      recomputeAnnotations([created, ...prev], schedules, rules, effectiveDay)
+    );
     setSourceUrl("");
     setTitle("");
     setCreatorName("");
     setTags("");
-    showToast("ok", "Video normalized and added to catalog.");
-    await loadAllData();
+    showToast("ok", "Short / Reel added to catalog.");
   }
 
   async function handleVideoStatus(
     id: string,
     nextStatus: "APPROVED" | "PENDING" | "BLOCKED"
   ) {
+    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
+    setVideos((prev) =>
+      recomputeAnnotations(
+        prev.map((v) =>
+          v.id === id ? { ...v, approvalStatus: nextStatus } : v
+        ),
+        schedules,
+        rules,
+        effectiveDay
+      )
+    );
+    showToast("ok", `Marked as ${nextStatus}.`);
     const res = await fetch(`/api/videos/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ approvalStatus: nextStatus }),
     });
-    if (res.ok) {
-      showToast("ok", `Marked video as ${nextStatus}.`);
-      await loadAllData();
+    if (!res.ok) {
+      showToast("err", "Failed to save status change.");
+      loadBootstrap();
     }
   }
 
   async function handleDeleteVideo(id: string) {
+    setVideos((prev) => prev.filter((v) => v.id !== id));
+    showToast("ok", "Removed from catalog.");
     const res = await fetch(`/api/videos/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      showToast("ok", "Video removed from catalog.");
-      await loadAllData();
+    if (!res.ok) {
+      showToast("err", "Failed to delete item.");
+      loadBootstrap();
     }
   }
 
   async function handleSaveScheduleDay(item: ScheduleItem) {
-    const res = await fetch(`/api/schedules/${item.dayOfWeek}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        themes: item.themes,
-        allowedLanguages: item.allowedLanguages,
-        allowedPlatforms: item.allowedPlatforms,
-        dailyClipLimitOverride: item.dailyClipLimitOverride,
-        description: item.description,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      showToast("err", data.error || "Failed to save schedule.");
-      return;
+    setSavingDay(item.dayOfWeek);
+    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
+    setVideos((prev) =>
+      recomputeAnnotations(prev, schedules, rules, effectiveDay)
+    );
+    try {
+      const res = await fetch(`/api/schedules/${item.dayOfWeek}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          themes: item.themes,
+          allowedLanguages: item.allowedLanguages,
+          allowedPlatforms: item.allowedPlatforms,
+          dailyClipLimitOverride: item.dailyClipLimitOverride,
+          description: item.description,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Failed to save schedule.");
+        return;
+      }
+      showToast("ok", `Saved ${DAY_LABELS[item.dayOfWeek]}'s schedule.`);
+    } finally {
+      setSavingDay(null);
     }
-    showToast("ok", `Saved ${DAY_LABELS[item.dayOfWeek]}'s schedule.`);
-    await loadAllData();
   }
 
   function toggleScheduleArrayValue(
@@ -349,18 +453,24 @@ export function ParentDashboardView() {
   }
 
   async function handleQuickBlockFromLog(
-    ruleType: "VIDEO_ID" | "CREATOR",
+    ruleTypeToAdd: "VIDEO_ID" | "CREATOR",
     value: string,
     reason: string
   ) {
     const res = await fetch("/api/blocklist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ruleType, value, reason }),
+      body: JSON.stringify({ ruleType: ruleTypeToAdd, value, reason }),
     });
-    if (res.ok) {
-      showToast("ok", `Blocked ${ruleType.toLowerCase()}: ${value}`);
-      await loadAllData();
+    const data = await res.json();
+    if (res.ok && data.rule) {
+      const nextRules = [data.rule, ...rules];
+      setRules(nextRules);
+      const effectiveDay = settings?.effectiveDay ?? "MONDAY";
+      setVideos((prev) =>
+        recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
+      );
+      showToast("ok", `Blocked ${ruleTypeToAdd.toLowerCase()}: ${value}`);
     }
   }
 
@@ -380,29 +490,40 @@ export function ParentDashboardView() {
       showToast("err", data.error || "Failed to add blocklist rule.");
       return;
     }
+    const nextRules = [data.rule, ...rules];
+    setRules(nextRules);
+    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
+    setVideos((prev) =>
+      recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
+    );
     setRuleValue("");
     setRuleReason("");
     showToast("ok", "Blocklist rule activated.");
-    await loadAllData();
   }
 
   async function handleToggleBlockRule(id: string, isActive: boolean) {
-    const res = await fetch(`/api/blocklist/${id}`, {
+    const nextRules = rules.map((r) => (r.id === id ? { ...r, isActive } : r));
+    setRules(nextRules);
+    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
+    setVideos((prev) =>
+      recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
+    );
+    await fetch(`/api/blocklist/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ isActive }),
     });
-    if (res.ok) {
-      await loadAllData();
-    }
   }
 
   async function handleDeleteBlockRule(id: string) {
-    const res = await fetch(`/api/blocklist/${id}`, { method: "DELETE" });
-    if (res.ok) {
-      showToast("ok", "Blocklist rule deleted.");
-      await loadAllData();
-    }
+    const nextRules = rules.filter((r) => r.id !== id);
+    setRules(nextRules);
+    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
+    setVideos((prev) =>
+      recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
+    );
+    showToast("ok", "Blocklist rule deleted.");
+    await fetch(`/api/blocklist/${id}`, { method: "DELETE" });
   }
 
   if (authorized === null) {
@@ -424,7 +545,7 @@ export function ParentDashboardView() {
         subtitle="Enter your 4–6 digit PIN (default: 1234)"
         onSuccess={() => {
           setAuthorized(true);
-          loadAllData();
+          loadBootstrap();
         }}
       />
     );
@@ -434,7 +555,6 @@ export function ParentDashboardView() {
 
   return (
     <div className="min-h-screen bg-[#FFFBF2] pb-16">
-      {/* Toast Notification */}
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-50 rounded-2xl px-4 py-3 text-xs font-bold text-white shadow-lg ${
@@ -462,12 +582,14 @@ export function ParentDashboardView() {
                 </span>
               </div>
               <p className="text-xs text-stone-500">
-                Active Day:{" "}
+                Active Day (This Device):{" "}
                 <strong className="text-stone-800">
                   {settings ? DAY_LABELS[settings.effectiveDay] : "..."}
                 </strong>
                 {settings?.testDayOverride && " (Simulated)"} •{" "}
-                {eligibleTodayCount} eligible clips today
+                {loadingData
+                  ? "Loading..."
+                  : `${eligibleTodayCount} curated clips today`}
               </p>
             </div>
           </div>
@@ -493,22 +615,18 @@ export function ParentDashboardView() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6">
-        {/* Quick Controls Strip: Test Day Simulator, Daily Limit, PIN Update */}
+        {/* Quick Controls Strip */}
         {settings && (
           <section className="mb-6 grid gap-3 rounded-3xl border border-amber-200 bg-white p-4 shadow-sm md:grid-cols-3">
-            {/* Test Day Simulator */}
+            {/* Per-Device Test Day Simulator */}
             <div className="rounded-2xl bg-amber-50/70 p-3.5">
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-stone-800">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-amber-600" />
-                Test-Day Simulator (Kids Mode)
+                Test-Day Simulator (This Device Only)
               </label>
               <select
                 value={settings.testDayOverride ?? ""}
-                onChange={(e) =>
-                  handleUpdateSettings({
-                    testDayOverride: e.target.value || null,
-                  })
-                }
+                onChange={(e) => handleDeviceTestDayChange(e.target.value)}
                 className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 outline-none focus:border-amber-500"
               >
                 <option value="">
@@ -521,11 +639,11 @@ export function ParentDashboardView() {
                 ))}
               </select>
               <p className="mt-1 text-[11px] text-stone-500">
-                Switch days here to preview each day&apos;s theme in Kids Mode.
+                Only previews on this browser—other devices stay on live day.
               </p>
             </div>
 
-            {/* Live Discovery Mode (Unlimited Filtered Shorts) */}
+            {/* Unlimited Filtered Feed Mode */}
             <div className="rounded-2xl bg-emerald-50/70 p-3.5">
               <label className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-800">
                 <span>Unlimited Filtered Feed Mode</span>
@@ -631,23 +749,24 @@ export function ParentDashboardView() {
           })}
         </div>
 
-        {/* TAB 1: VIDEO CATALOG & INGESTION */}
+        {/* TAB 1: SHORTS & REELS CATALOG */}
         {activeTab === "catalog" && (
           <div className="space-y-6">
-            {/* Add Video Form */}
             <form
               onSubmit={handleAddVideo}
               className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm"
             >
               <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-stone-900">
                 <Plus className="h-4 w-4 text-amber-600" />
-                Add Public YouTube Short or Instagram Reel (Shorts & Reels Only)
+                Add Public YouTube Short or Instagram Reel (Shorts &amp; Reels
+                Only)
               </h2>
 
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="md:col-span-2">
                   <label className="mb-1 block text-xs font-bold text-stone-700">
-                    Shorts / Reel URL (youtube.com/shorts/... or instagram.com/reel/... — full videos rejected)
+                    Shorts / Reel URL (youtube.com/shorts/... or
+                    instagram.com/reel/... — full videos rejected)
                   </label>
                   <input
                     type="text"
@@ -958,6 +1077,7 @@ export function ParentDashboardView() {
           <div className="grid gap-4 md:grid-cols-2">
             {schedules.map((sch) => {
               const isEffective = settings?.effectiveDay === sch.dayOfWeek;
+              const isSaving = savingDay === sch.dayOfWeek;
               return (
                 <div
                   key={sch.dayOfWeek}
@@ -980,11 +1100,12 @@ export function ParentDashboardView() {
                     </div>
                     <button
                       type="button"
+                      disabled={isSaving}
                       onClick={() => handleSaveScheduleDay(sch)}
-                      className="inline-flex items-center gap-1 rounded-xl bg-stone-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-stone-800"
+                      className="inline-flex items-center gap-1 rounded-xl bg-stone-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-stone-800 disabled:opacity-60"
                     >
                       <Save className="h-3.5 w-3.5" />
-                      Save Day
+                      {isSaving ? "Saving..." : "Save Day"}
                     </button>
                   </div>
 
@@ -1252,10 +1373,10 @@ export function ParentDashboardView() {
                   Unlimited (Filtered)
                 </p>
               </div>
-              <div className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm flex items-center justify-between">
+              <div className="flex items-center justify-between rounded-3xl border border-stone-200 bg-white p-4 shadow-sm">
                 <div>
                   <p className="text-xs font-bold text-stone-500">
-                    Active Scheduled Day
+                    Active Day (This Device)
                   </p>
                   <p className="mt-1 text-2xl font-extrabold text-amber-700">
                     {DAY_LABELS[watchSummary.effectiveDay]}

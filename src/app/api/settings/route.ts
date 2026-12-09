@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getParentSettings, isParentAuthorized } from "@/lib/auth";
-import { DAYS_OF_WEEK, getDayOfWeekFromDate } from "@/lib/constants";
+import {
+  getDeviceTestDay,
+  getParentSettings,
+  isParentAuthorized,
+} from "@/lib/auth";
+import { getDayOfWeekFromDate } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const settings = await getParentSettings();
   const liveDay = getDayOfWeekFromDate();
+  const deviceTestDay = getDeviceTestDay(req);
   return NextResponse.json({
     dailyClipLimit: settings.dailyClipLimit,
     liveDiscoveryEnabled: settings.liveDiscoveryEnabled,
-    testDayOverride: settings.testDayOverride,
-    effectiveDay: settings.testDayOverride ?? liveDay,
+    testDayOverride: deviceTestDay,
+    effectiveDay: deviceTestDay ?? liveDay,
     liveDay,
   });
 }
@@ -27,7 +32,6 @@ export async function PUT(req: NextRequest) {
     const updates: {
       dailyClipLimit?: number;
       liveDiscoveryEnabled?: boolean;
-      testDayOverride?: string | null;
       pinCode?: string;
     } = {};
 
@@ -44,21 +48,6 @@ export async function PUT(req: NextRequest) {
 
     if (body.liveDiscoveryEnabled !== undefined) {
       updates.liveDiscoveryEnabled = Boolean(body.liveDiscoveryEnabled);
-    }
-
-    if (body.testDayOverride !== undefined) {
-      if (body.testDayOverride === null || body.testDayOverride === "") {
-        updates.testDayOverride = null;
-      } else {
-        const day = String(body.testDayOverride).toUpperCase();
-        if (!DAYS_OF_WEEK.includes(day as (typeof DAYS_OF_WEEK)[number])) {
-          return NextResponse.json(
-            { error: "Invalid day of week." },
-            { status: 400 }
-          );
-        }
-        updates.testDayOverride = day;
-      }
     }
 
     if (body.newPinCode !== undefined && body.newPinCode !== "") {
@@ -78,11 +67,12 @@ export async function PUT(req: NextRequest) {
     });
 
     const liveDay = getDayOfWeekFromDate();
+    const deviceTestDay = getDeviceTestDay(req);
     return NextResponse.json({
       dailyClipLimit: updated.dailyClipLimit,
       liveDiscoveryEnabled: updated.liveDiscoveryEnabled,
-      testDayOverride: updated.testDayOverride,
-      effectiveDay: updated.testDayOverride ?? liveDay,
+      testDayOverride: deviceTestDay,
+      effectiveDay: deviceTestDay ?? liveDay,
       liveDay,
     });
   } catch {

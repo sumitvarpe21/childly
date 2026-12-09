@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getParentSettings } from "@/lib/auth";
+import { getDeviceTestDay, getParentSettings } from "@/lib/auth";
 import {
   DAYS_OF_WEEK,
   getDayOfWeekFromDate,
@@ -40,8 +40,9 @@ export async function GET(req: NextRequest) {
       .filter(Boolean)
   );
 
+  const deviceTestDay = getDeviceTestDay(req);
   const effectiveDay =
-    settings.testDayOverride ?? validClientDay ?? getDayOfWeekFromDate();
+    deviceTestDay ?? validClientDay ?? getDayOfWeekFromDate();
   const watchDate = getLocalDateKey();
 
   const [schedule, allVideos, blockRules, todayLogs] = await Promise.all([
@@ -143,7 +144,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     effectiveDay,
-    isTestDayOverride: Boolean(settings.testDayOverride),
+    isTestDayOverride: Boolean(deviceTestDay),
     liveDiscoveryEnabled: settings.liveDiscoveryEnabled,
     watchDate,
     schedule: schedule

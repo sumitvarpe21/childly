@@ -87,7 +87,14 @@ export function KidsFeedView() {
     setLoading(true);
     try {
       const clientDay = getDayOfWeekFromDate();
-      const res = await fetch(`/api/feed?clientDay=${clientDay}`, {
+      const testDay =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("childly_test_day")
+          : null;
+      const qs = new URLSearchParams({ clientDay });
+      if (testDay) qs.set("testDay", testDay);
+
+      const res = await fetch(`/api/feed?${qs.toString()}`, {
         cache: "no-store",
       });
       const data: FeedResponse = await res.json();
@@ -107,11 +114,17 @@ export function KidsFeedView() {
     setFetchingMore(true);
     try {
       const clientDay = getDayOfWeekFromDate();
+      const testDay =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("childly_test_day")
+          : null;
       const exclude = videos.map((v) => v.externalId).join(",");
-      const res = await fetch(
-        `/api/feed?clientDay=${clientDay}&exclude=${encodeURIComponent(exclude)}`,
-        { cache: "no-store" }
-      );
+      const qs = new URLSearchParams({ clientDay, exclude });
+      if (testDay) qs.set("testDay", testDay);
+
+      const res = await fetch(`/api/feed?${qs.toString()}`, {
+        cache: "no-store",
+      });
       const data: FeedResponse = await res.json();
       if (Array.isArray(data.videos) && data.videos.length > 0) {
         setVideos((prev) => {

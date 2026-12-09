@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getParentSettings, isParentAuthorized } from "@/lib/auth";
+import { getDeviceTestDay, isParentAuthorized } from "@/lib/auth";
 import {
   APPROVAL_STATUSES,
   getDayOfWeekFromDate,
@@ -14,13 +14,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
   }
 
-  const [videos, rules, settings] = await Promise.all([
+  const [videos, rules] = await Promise.all([
     prisma.video.findMany({ orderBy: { createdAt: "desc" } }),
     prisma.blocklistRule.findMany({ where: { isActive: true } }),
-    getParentSettings(),
   ]);
 
-  const effectiveDay = settings.testDayOverride ?? getDayOfWeekFromDate();
+  const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
   const todaySchedule = await prisma.weeklySchedule.findUnique({
     where: { dayOfWeek: effectiveDay },
   });

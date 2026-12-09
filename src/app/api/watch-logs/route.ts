@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getParentSettings, isParentAuthorized } from "@/lib/auth";
+import { getDeviceTestDay, isParentAuthorized } from "@/lib/auth";
 import { getDayOfWeekFromDate, getLocalDateKey } from "@/lib/constants";
 import { evaluateVideoEligibility } from "@/lib/filter-engine";
 import { prisma } from "@/lib/prisma";
@@ -9,8 +9,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
   }
 
-  const settings = await getParentSettings();
-  const effectiveDay = settings.testDayOverride ?? getDayOfWeekFromDate();
+  const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
   const watchDate = getLocalDateKey();
 
   const [todayLogs, recentLogs] = await Promise.all([
@@ -70,8 +69,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const settings = await getParentSettings();
-    const effectiveDay = settings.testDayOverride ?? getDayOfWeekFromDate();
+    const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
     const watchDate = getLocalDateKey();
 
     const [catalogVideo, schedule, blockRules, todayCount] = await Promise.all([

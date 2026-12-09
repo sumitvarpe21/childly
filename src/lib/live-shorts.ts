@@ -1,5 +1,8 @@
-import { ActiveBlockRule, evaluateVideoEligibility } from "./filter-engine";
-import { ScheduleFilterConfig } from "./filter-engine";
+import {
+  ActiveBlockRule,
+  evaluateVideoEligibility,
+  ScheduleFilterConfig,
+} from "./filter-engine";
 
 export interface LiveShortItem {
   id: string;
@@ -166,14 +169,19 @@ interface CachedPoolEntry {
 }
 
 const queryCache = new Map<string, CachedPoolEntry>();
-const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
-function extractShortsCandidatesFromHtml(html: string): Array<{
-  videoId: string;
-  title: string;
-}> {
-  const candidates = new Map<string, string>();
+/**
+ * Extracts vertical YouTube Shorts directly from ytInitialData without slow per-video oEmbed waterfalls.
+ */
+function extractShortsFromHtml(
+  html: string,
+  theme: string,
+  language: string
+): LiveShortItem[] {
+  const candidates = new Map<string, LiveShortItem>();
   const match = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+
   if (match?.[1]) {
     try {
       const root = JSON.parse(match[1]) as unknown;
@@ -185,7 +193,6 @@ function extractShortsCandidatesFromHtml(html: string): Array<{
         }
         const obj = node as Record<string, unknown>;
 
-        // Check reelItemRenderer or shortsLockupViewModel or reelWatchEndpoint
         if (
           obj.navigationEndpoint &&
           typeof obj.navigationEndpoint === "object"
@@ -196,6 +203,7 @@ function extractShortsCandidatesFromHtml(html: string): Array<{
             | undefined;
           const videoId =
             typeof rwe?.videoId === "string" ? rwe.videoId : undefined;
+
           if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) {
             let title = "";
             const headline = obj.headline as
@@ -204,20 +212,56 @@ function extractShortsCandidatesFromHtml(html: string): Array<{
             if (typeof headline?.simpleText === "string") {
               title = headline.simpleText;
             }
-            if (!title && obj.overlayMetadata && typeof obj.overlayMetadata === "object") {
+            if (
+              !title &&
+              obj.overlayMetadata &&
+              typeof obj.overlayMetadata === "object"
+            ) {
               const om = obj.overlayMetadata as Record<string, unknown>;
               const pt = om.primaryText as Record<string, unknown> | undefined;
               if (typeof pt?.content === "string") title = pt.content;
             }
-            if (!title && obj.accessibility && typeof obj.accessibility === "object") {
+            if (
+              !title &&
+              obj.accessibility &&
+              typeof obj.accessibility === "object"
+            ) {
               const acc = obj.accessibility as Record<string, unknown>;
               const data = acc.accessibilityData as
                 | Record<string, unknown>
                 | undefined;
               if (typeof data?.label === "string") title = data.label;
             }
-            if (!candidates.has(videoId)) {
-              candidates.set(videoId, title);
+
+            // Confirm vertical aspect ratio when thumbnail dimensions are included
+            let isVertical = true;
+            const thumbObj = rwe?.thumbnail as
+              | { thumbnails?: Array<{ width?: number; height?: number }> }
+              | undefined;
+            const firstThumb = thumbObj?.thumbnails?.[0];
+            if (
+              typeof firstThumb?.width === "number" &&
+              typeof firstThumb?.height === "number" &&
+              firstThumb.width > firstThumb.height
+            ) {
+              isVertical = false;
+            }
+
+            if (isVertical && !candidates.has(videoId)) {
+              candidates.set(videoId, {
+                id: `live-yt-${videoId}`,
+                platform: "YOUTUBE",
+                externalId: videoId,
+                sourceUrl: `https://www.youtube.com/shorts/${videoId}`,
+                embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1`,
+                title: title.trim() || `${theme} Short`,
+                creatorName: "YouTube Shorts",
+                theme,
+                language,
+                ageGroup: "6-12",
+                durationSeconds: 45,
+                isLiveDiscovered: true,
+              });
             }
           }
         }
@@ -232,54 +276,31 @@ function extractShortsCandidatesFromHtml(html: string): Array<{
     }
   }
 
-  // Fallback regex extraction for reelWatchEndpoint videoIds
   if (candidates.size === 0) {
     const regex = /"reelWatchEndpoint":\{"videoId":"([A-Za-z0-9_-]{11})"/g;
     let m: RegExpExecArray | null;
     while ((m = regex.exec(html)) !== null) {
-      if (!candidates.has(m[1])) {
-        candidates.set(m[1], "");
+      const videoId = m[1];
+      if (!candidates.has(videoId)) {
+        candidates.set(videoId, {
+          id: `live-yt-${videoId}`,
+          platform: "YOUTUBE",
+          externalId: videoId,
+          sourceUrl: `https://www.youtube.com/shorts/${videoId}`,
+          embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1`,
+          title: `${theme} Short`,
+          creatorName: "YouTube Shorts",
+          theme,
+          language,
+          ageGroup: "6-12",
+          durationSeconds: 45,
+          isLiveDiscovered: true,
+        });
       }
     }
   }
 
-  return Array.from(candidates.entries()).map(([videoId, title]) => ({
-    videoId,
-    title,
-  }));
-}
-
-async function fetchOEmbedDetails(
-  videoId: string
-): Promise<{ title: string; authorName: string; isVertical: boolean } | null> {
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2200);
-    const shortUrl = `https://www.youtube.com/shorts/${videoId}`;
-    const res = await fetch(
-      `https://www.youtube.com/oembed?url=${encodeURIComponent(shortUrl)}&format=json`,
-      { signal: controller.signal }
-    );
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      title?: string;
-      author_name?: string;
-      width?: number;
-      height?: number;
-    };
-    const isVertical =
-      typeof data.width === "number" && typeof data.height === "number"
-        ? data.height >= data.width
-        : true;
-    return {
-      title: data.title?.trim() || "Educational Short",
-      authorName: data.author_name?.trim() || "YouTube Creator",
-      isVertical,
-    };
-  } catch {
-    return null;
-  }
+  return Array.from(candidates.values());
 }
 
 async function fetchLiveShortsForQuery(
@@ -295,7 +316,7 @@ async function fetchLiveShortsForQuery(
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 2800);
     const res = await fetch(
       `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
       {
@@ -311,43 +332,19 @@ async function fetchLiveShortsForQuery(
     if (!res.ok) return [];
 
     const html = await res.text();
-    const rawCandidates = extractShortsCandidatesFromHtml(html).slice(0, 14);
-
-    // Hydrate title, creator, and aspect ratio in parallel via oEmbed
-    const hydrated = await Promise.all(
-      rawCandidates.map(async (c): Promise<LiveShortItem | null> => {
-        const oe = await fetchOEmbedDetails(c.videoId);
-        if (!oe || !oe.isVertical) return null;
-        return {
-          id: `live-yt-${c.videoId}`,
-          platform: "YOUTUBE",
-          externalId: c.videoId,
-          sourceUrl: `https://www.youtube.com/shorts/${c.videoId}`,
-          embedUrl: `https://www.youtube.com/embed/${c.videoId}?rel=0&modestbranding=1&playsinline=1`,
-          title: oe.title || c.title || `${theme} Short`,
-          creatorName: oe.authorName,
-          theme,
-          language,
-          ageGroup: "6-12",
-          durationSeconds: 45,
-          isLiveDiscovered: true,
-        };
-      })
+    const validItems = extractShortsFromHtml(html, theme, language).slice(
+      0,
+      15
     );
-
-    const validItems = hydrated.filter((x): x is LiveShortItem => x !== null);
-    queryCache.set(cacheKey, { fetchedAt: Date.now(), items: validItems });
+    if (validItems.length > 0) {
+      queryCache.set(cacheKey, { fetchedAt: Date.now(), items: validItems });
+    }
     return validItems;
   } catch {
     return [];
   }
 }
 
-/**
- * Discovers real-time YouTube Shorts matching today's scheduled themes and languages,
- * then strictly filters every result against Parent BlocklistRules, built-in safety rules,
- * and catalog BLOCKED/PENDING overrides.
- */
 export async function discoverFilteredLiveShorts(params: {
   themes: string[];
   allowedLanguages: string[];
@@ -369,19 +366,19 @@ export async function discoverFilteredLiveShorts(params: {
     limit = 12,
   } = params;
 
-  if (
-    allowedPlatforms.length > 0 &&
-    !allowedPlatforms.includes("YOUTUBE")
-  ) {
+  if (allowedPlatforms.length > 0 && !allowedPlatforms.includes("YOUTUBE")) {
     return { items: [], safetyFilteredCount: 0 };
   }
 
-  const targetThemes = themes.length > 0 ? themes : ["Knowledge & General Awareness"];
+  const targetThemes =
+    themes.length > 0 ? themes : ["Knowledge & General Awareness"];
   const targetLangs =
-    allowedLanguages.length > 0 ? allowedLanguages : ["ENGLISH", "MARATHI", "HINDI"];
+    allowedLanguages.length > 0
+      ? allowedLanguages
+      : ["ENGLISH", "MARATHI", "HINDI"];
 
-  // Pick 1-3 queries across today's scheduled themes & languages
-  const queryJobs: Array<{ query: string; theme: string; language: string }> = [];
+  const queryJobs: Array<{ query: string; theme: string; language: string }> =
+    [];
   for (const theme of targetThemes) {
     const langMap = THEME_QUERIES[theme] ?? {
       ENGLISH: [`${theme} kids #shorts`],
@@ -389,20 +386,20 @@ export async function discoverFilteredLiveShorts(params: {
     for (const lang of targetLangs) {
       const list = langMap[lang];
       if (list && list.length > 0) {
-        // Rotate query index for variety
         const picked = list[Math.floor(Math.random() * list.length)];
         queryJobs.push({ query: picked, theme, language: lang });
       }
     }
   }
 
-  // Run up to 3 discovery queries concurrently for snappy latency
-  const selectedJobs = queryJobs.sort(() => Math.random() - 0.5).slice(0, 3);
+  // Run up to 2 discovery queries concurrently for fast initial load
+  const selectedJobs = queryJobs.sort(() => Math.random() - 0.5).slice(0, 2);
   const batches = await Promise.all(
-    selectedJobs.map((j) => fetchLiveShortsForQuery(j.query, j.theme, j.language))
+    selectedJobs.map((j) =>
+      fetchLiveShortsForQuery(j.query, j.theme, j.language)
+    )
   );
 
-  // Combine built-in safety rules with parent's BlocklistRules
   const combinedRules: ActiveBlockRule[] = [
     ...blockRules,
     ...DEFAULT_SAFETY_BLOCK_KEYWORDS.map((kw, idx) => ({
