@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Sparkles, LogIn, UserPlus, ArrowLeft, ShieldCheck } from "lucide-react";
+import { LogIn, UserPlus, ArrowLeft, ShieldCheck } from "lucide-react";
+import { ChildlyLogo } from "./ChildlyLogo";
 
 interface ParentAuthCardProps {
   onSuccess: () => void;
@@ -52,13 +53,14 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
       <div className="w-full max-w-md rounded-3xl border border-amber-200 bg-white p-6 shadow-xl">
         <div className="mb-5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm">
-              <Sparkles className="h-5 w-5" />
-            </div>
+            <ChildlyLogo size="sm" showText={false} />
             <div>
-              <h1 className="text-lg font-extrabold text-stone-900">
+              <Link
+                href="/"
+                className="text-lg font-extrabold text-stone-900 hover:text-amber-700"
+              >
                 childly Parent Account
-              </h1>
+              </Link>
               <p className="text-xs text-stone-500">
                 Sign in to manage weekly schedules &amp; filters
               </p>

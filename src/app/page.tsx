@@ -1,6 +1,5 @@
 import Link from "next/link";
 import {
-  Sparkles,
   Play,
   ShieldCheck,
   CalendarDays,
@@ -11,6 +10,7 @@ import {
   Instagram,
   ArrowRight,
 } from "lucide-react";
+import { ChildlyLogo } from "@/components/ChildlyLogo";
 import {
   DAY_LABELS,
   DAYS_OF_WEEK,
@@ -22,15 +22,8 @@ export default function LandingPage() {
     <div className="min-h-screen bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40 text-stone-900">
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-amber-200/70 bg-[#FFFBF2]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3.5">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <span className="text-xl font-extrabold tracking-tight text-stone-900">
-              childly
-            </span>
-          </Link>
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
+          <ChildlyLogo size="md" />
 
           <div className="flex items-center gap-2.5">
             <Link

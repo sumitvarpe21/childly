@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Sparkles,
   Lock,
   Shield,
   AlertCircle,
@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { DAY_LABELS, getDayOfWeekFromDate } from "@/lib/constants";
 import type { FeedVideoItem, KidsFeedPayload } from "@/lib/feed-service";
+import { ChildlyLogo } from "./ChildlyLogo";
 import { PinLockModal } from "./PinLockModal";
 
 interface KidsFeedViewProps {
@@ -396,14 +397,15 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       <header className="sticky top-0 z-30 border-b border-amber-200/70 bg-[#FFFBF2]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">
-              <Sparkles className="h-4 w-4" />
-            </div>
+            <ChildlyLogo size="sm" showText={false} />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-tight text-stone-900">
+                <Link
+                  href="/"
+                  className="text-base font-extrabold tracking-tight text-stone-900 hover:text-amber-700"
+                >
                   childly
-                </span>
+                </Link>
                 {feed?.isTestDayOverride && (
                   <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
                     Simulated

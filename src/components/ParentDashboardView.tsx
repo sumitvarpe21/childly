@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  Sparkles,
   CalendarDays,
   Film,
   ShieldBan,
@@ -32,6 +31,7 @@ import {
 } from "@/lib/constants";
 import { evaluateVideoEligibility } from "@/lib/filter-engine";
 import { parseVideoUrl } from "@/lib/video-url";
+import { ChildlyLogo } from "./ChildlyLogo";
 import { ParentAuthCard } from "./ParentAuthCard";
 import { PinLockModal } from "./PinLockModal";
 
@@ -618,14 +618,15 @@ export function ParentDashboardView() {
       <header className="sticky top-0 z-30 border-b border-amber-200 bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-sm">
-              <Sparkles className="h-5 w-5" />
-            </div>
+            <ChildlyLogo size="sm" showText={false} />
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-lg font-extrabold text-stone-900">
+                <Link
+                  href="/"
+                  className="text-lg font-extrabold text-stone-900 hover:text-amber-700"
+                >
                   childly
-                </span>
+                </Link>
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                   Parent Dashboard
                 </span>

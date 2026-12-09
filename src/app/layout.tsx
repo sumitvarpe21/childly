@@ -23,6 +23,10 @@ export const metadata: Metadata = {
     description:
       "7-day character-building themes, blocklist rules, and distraction-free Kids Mode.",
   },
+  icons: {
+    icon: "/icon-512.png",
+    apple: "/apple-icon.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
