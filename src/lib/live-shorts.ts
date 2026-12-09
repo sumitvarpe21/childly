@@ -261,11 +261,16 @@ export function extractPrimaryTopicKey(title: string): string {
  * are never about the exact same topic/figure.
  */
 export function diversifyFeedOrder<
-  T extends { externalId: string; title: string }
+  T extends { externalId: string; title: string; theme?: string }
 >(items: T[], maxPerTopic = 2): T[] {
   const topicBuckets = new Map<string, T[]>();
   for (const item of items) {
-    const key = extractPrimaryTopicKey(item.title);
+    const isGenericFallback =
+      !item.title ||
+      (item.theme && item.title.trim() === `${item.theme} Short`);
+    const key = isGenericFallback
+      ? `unique-${item.externalId}`
+      : extractPrimaryTopicKey(item.title);
     const list = topicBuckets.get(key) ?? [];
     if (list.length < maxPerTopic) {
       list.push(item);
