@@ -5,7 +5,10 @@ import {
   parseJsonStringArray,
 } from "./constants";
 import { getEligibleVideosForDay } from "./filter-engine";
-import { discoverFilteredLiveShorts } from "./live-shorts";
+import {
+  discoverFilteredLiveShorts,
+  diversifyFeedOrder,
+} from "./live-shorts";
 import { prisma } from "./prisma";
 
 export interface FeedVideoItem {
@@ -118,24 +121,40 @@ export async function buildKidsFeedData(params: {
     (v) => !excludeIds.has(v.id) && !excludeIds.has(v.externalId)
   );
 
-  const unwatchedCatalog = shuffleArray(
-    freshCatalog.filter(
-      (v) =>
-        !watchedExternalToday.has(v.id) &&
-        !watchedExternalToday.has(v.externalId)
-    )
+  const unwatchedCatalog = diversifyFeedOrder(
+    shuffleArray(
+      freshCatalog.filter(
+        (v) =>
+          !watchedExternalToday.has(v.id) &&
+          !watchedExternalToday.has(v.externalId)
+      )
+    ),
+    2
   );
-  const seenCatalog = shuffleArray(
-    freshCatalog.filter(
-      (v) =>
-        watchedExternalToday.has(v.id) ||
-        watchedExternalToday.has(v.externalId)
-    )
+  const seenCatalog = diversifyFeedOrder(
+    shuffleArray(
+      freshCatalog.filter(
+        (v) =>
+          watchedExternalToday.has(v.id) ||
+          watchedExternalToday.has(v.externalId)
+      )
+    ),
+    2
   );
+
+  // If caller excluded everything in catalog, allow reshuffling eligible catalog so feed never stalls empty
+  const fallbackCatalog =
+    unwatchedCatalog.length === 0 &&
+    seenCatalog.length === 0 &&
+    eligibleCatalog.length > 0 &&
+    !includeLiveDiscovery
+      ? shuffleArray(eligibleCatalog)
+      : [];
 
   const catalogItems: FeedVideoItem[] = [
     ...unwatchedCatalog,
     ...seenCatalog,
+    ...fallbackCatalog,
   ].map((v) => ({
     id: v.id,
     platform: v.platform as "YOUTUBE" | "INSTAGRAM",
@@ -164,6 +183,12 @@ export async function buildKidsFeedData(params: {
       disallowedExternalIds.add(c.externalId);
     }
 
+    // Also skip already-watched Shorts today during live discovery so refreshes bring genuinely new clips
+    const liveExclude = new Set(excludeIds);
+    for (const w of watchedExternalToday) {
+      if (w) liveExclude.add(w);
+    }
+
     const discovered = await discoverFilteredLiveShorts({
       themes: parseJsonStringArray(schedule.themes),
       allowedLanguages: parseJsonStringArray(schedule.allowedLanguages),
@@ -171,12 +196,17 @@ export async function buildKidsFeedData(params: {
       schedule,
       blockRules,
       disallowedExternalIds,
-      excludeIds,
+      excludeIds: liveExclude,
       limit: 12,
     });
     liveItems = discovered.items;
     liveSafetyFiltered = discovered.safetyFilteredCount;
   }
+
+  const interleaved = diversifyFeedOrder(
+    [...catalogItems, ...shuffleArray(liveItems)],
+    2
+  );
 
   return {
     effectiveDay,
@@ -198,6 +228,6 @@ export async function buildKidsFeedData(params: {
     totalCatalogCount: allVideos.length,
     filteredOutCount:
       allVideos.length - eligibleCatalog.length + liveSafetyFiltered,
-    videos: [...catalogItems, ...shuffleArray(liveItems)],
+    videos: interleaved,
   };
 }

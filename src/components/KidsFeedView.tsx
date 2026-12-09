@@ -54,42 +54,111 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const pointerStartRef = useRef<{ id: number; y: number; time: number } | null>(
     null
   );
+  const seenIdsRef = useRef<Set<string>>(new Set());
 
-  const loadFeed = useCallback(async (backgroundMerge = false) => {
-    if (!backgroundMerge) setLoading(true);
+  const getSeenStorageKey = (day?: string) =>
+    `childly_seen_${day || getDayOfWeekFromDate()}`;
+
+  const markSeen = useCallback((externalId: string, day?: string) => {
+    if (!externalId) return;
+    seenIdsRef.current.add(externalId);
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem(
+          getSeenStorageKey(day),
+          JSON.stringify(Array.from(seenIdsRef.current).slice(-120))
+        );
+      } catch {
+        // Ignore storage quota issues
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
-      const clientDay = getDayOfWeekFromDate();
-      const testDay =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("childly_test_day")
-          : null;
-      const qs = new URLSearchParams({ clientDay });
-      if (testDay) qs.set("testDay", testDay);
-
-      const res = await fetch(`/api/feed?${qs.toString()}`, {
-        cache: "no-store",
-      });
-      const data: KidsFeedPayload = await res.json();
-      setFeed(data);
-
-      if (backgroundMerge && initialFeed && data.effectiveDay === initialFeed.effectiveDay) {
-        // Keep the already-rendered first Short steady, and append newly discovered live Shorts
-        setVideos((prev) => {
-          const seen = new Set(prev.map((x) => x.externalId));
-          const fresh = (data.videos ?? []).filter((v) => !seen.has(v.externalId));
-          return fresh.length > 0 ? [...prev, ...fresh] : prev;
-        });
-      } else {
-        setVideos(data.videos ?? []);
-        setCurrentIndex(0);
-        setFallbackActive(false);
+      const raw = window.sessionStorage.getItem(
+        getSeenStorageKey(initialFeed?.effectiveDay)
+      );
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          for (const id of parsed) seenIdsRef.current.add(String(id));
+        }
       }
     } catch {
-      // Keep graceful UI
-    } finally {
-      if (!backgroundMerge) setLoading(false);
+      // Ignore parse issues
     }
-  }, [initialFeed]);
+  }, [initialFeed?.effectiveDay]);
+
+  const loadFeed = useCallback(
+    async (backgroundMerge = false, resetSeen = false) => {
+      if (!backgroundMerge) setLoading(true);
+      try {
+        const clientDay = getDayOfWeekFromDate();
+        const testDay =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem("childly_test_day")
+            : null;
+        const activeDay = testDay || clientDay;
+
+        if (resetSeen && typeof window !== "undefined") {
+          seenIdsRef.current.clear();
+          window.sessionStorage.removeItem(getSeenStorageKey(activeDay));
+        }
+
+        const excludeSet = new Set<string>(seenIdsRef.current);
+        if (backgroundMerge) {
+          for (const v of videos) excludeSet.add(v.externalId);
+        }
+
+        const qs = new URLSearchParams({ clientDay });
+        if (testDay) qs.set("testDay", testDay);
+        if (excludeSet.size > 0 && !resetSeen) {
+          qs.set("exclude", Array.from(excludeSet).slice(-100).join(","));
+        }
+
+        const res = await fetch(`/api/feed?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const data: KidsFeedPayload = await res.json();
+        setFeed(data);
+
+        if (
+          backgroundMerge &&
+          initialFeed &&
+          data.effectiveDay === initialFeed.effectiveDay
+        ) {
+          setVideos((prev) => {
+            const seen = new Set(prev.map((x) => x.externalId));
+            const fresh = (data.videos ?? []).filter(
+              (v) =>
+                !seen.has(v.externalId) && !seenIdsRef.current.has(v.externalId)
+            );
+            return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          });
+        } else if (
+          !resetSeen &&
+          (!data.videos || data.videos.length === 0) &&
+          excludeSet.size > 0
+        ) {
+          // If every video for today was exhausted in sessionStorage, wrap cleanly once
+          await loadFeed(false, true);
+          return;
+        } else {
+          setVideos(data.videos ?? []);
+          setCurrentIndex(0);
+          setFallbackActive(false);
+        }
+      } catch {
+        // Keep graceful UI
+      } finally {
+        if (!backgroundMerge) setLoading(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initialFeed]
+  );
 
   const fetchMoreLiveClips = useCallback(async () => {
     if (fetchingMore || !feed?.liveDiscoveryEnabled) return;
@@ -100,8 +169,13 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         typeof window !== "undefined"
           ? window.localStorage.getItem("childly_test_day")
           : null;
-      const exclude = videos.map((v) => v.externalId).join(",");
-      const qs = new URLSearchParams({ clientDay, exclude });
+      const excludeSet = new Set<string>(seenIdsRef.current);
+      for (const v of videos) excludeSet.add(v.externalId);
+
+      const qs = new URLSearchParams({
+        clientDay,
+        exclude: Array.from(excludeSet).slice(-120).join(","),
+      });
       if (testDay) qs.set("testDay", testDay);
 
       const res = await fetch(`/api/feed?${qs.toString()}`, {
@@ -111,7 +185,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       if (Array.isArray(data.videos) && data.videos.length > 0) {
         setVideos((prev) => {
           const seen = new Set(prev.map((x) => x.externalId));
-          const fresh = data.videos.filter((v) => !seen.has(v.externalId));
+          const fresh = data.videos.filter(
+            (v) =>
+              !seen.has(v.externalId) && !seenIdsRef.current.has(v.externalId)
+          );
           return fresh.length > 0 ? [...prev, ...fresh] : prev;
         });
       }
@@ -211,6 +288,8 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     setDragOffsetY(0);
 
     await new Promise((r) => setTimeout(r, 220));
+
+    markSeen(currentVideo.externalId, feed?.effectiveDay);
 
     fetch("/api/watch-logs", {
       method: "POST",
@@ -421,7 +500,12 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => loadFeed(false)}
+              onClick={() => {
+                if (currentVideo) {
+                  markSeen(currentVideo.externalId, feed?.effectiveDay);
+                }
+                loadFeed(false);
+              }}
               disabled={loading}
               title="Refresh Shorts & Reels"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm transition hover:bg-amber-50 disabled:opacity-50"

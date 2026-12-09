@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseVideoUrl, normalizeBlocklistValue } from "../video-url";
+import { diversifyFeedOrder } from "../live-shorts";
 import {
   evaluateVideoEligibility,
   getEligibleVideosForDay,
@@ -148,4 +149,22 @@ test("filter engine blocks unapproved, off-theme, and blocklisted Shorts/Reels",
     eligible.map((v) => v.id),
     ["v1"]
   );
+});
+
+test("diversifyFeedOrder caps repeated topics and avoids consecutive duplicates", () => {
+  const items = [
+    { externalId: "1", title: "Swami Vivekananda Story 1" },
+    { externalId: "2", title: "Swami Vivekananda Story 2" },
+    { externalId: "3", title: "Swami Vivekananda Story 3" },
+    { externalId: "4", title: "Swami Vivekananda Story 4" },
+    { externalId: "5", title: "Gautam Buddha Kindness Story" },
+    { externalId: "6", title: "Sant Tukaram Abhang Story" },
+    { externalId: "7", title: "Akbar Birbal Wisdom Story" },
+  ];
+  const diversified = diversifyFeedOrder(items, 2);
+  const vivekCount = diversified.filter((i) =>
+    i.title.toLowerCase().includes("vivekananda")
+  ).length;
+  assert.equal(vivekCount, 2);
+  assert.equal(diversified.length, 5);
 });

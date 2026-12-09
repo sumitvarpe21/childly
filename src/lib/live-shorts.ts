@@ -55,20 +55,25 @@ const DEFAULT_SAFETY_BLOCK_KEYWORDS = [
   "girlfriend",
 ];
 
+// Broad, diverse topic queries per theme & language so one figure never dominates
 const THEME_QUERIES: Record<string, Record<string, string[]>> = {
   "Knowledge & General Awareness": {
     ENGLISH: [
       "space facts for kids #shorts",
       "general knowledge quiz for kids #shorts",
-      "amazing world facts for kids #shorts",
+      "ocean facts for kids #shorts",
+      "inventions history kids #shorts",
+      "geography facts for kids #shorts",
     ],
     MARATHI: [
       "marathi general knowledge kids #shorts",
       "marathi mahiti facts #shorts",
+      "marathi gk quiz #shorts",
     ],
     HINDI: [
       "kids general knowledge hindi #shorts",
       "abdul kalam motivational story hindi #shorts",
+      "interesting world facts kids hindi #shorts",
     ],
   },
   "History & Heritage": {
@@ -76,30 +81,37 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "shivaji maharaj history marathi #shorts",
       "maharashtra forts story marathi #shorts",
       "sambhaji maharaj story marathi #shorts",
+      "tanaji malusare marathi #shorts",
     ],
     HINDI: [
-      "shivaji maharaj story hindi #shorts",
       "indian history stories kids hindi #shorts",
+      "maharana pratap story hindi #shorts",
+      "rani lakshmibai story hindi #shorts",
     ],
     ENGLISH: [
       "indian history stories for kids #shorts",
       "ancient india heritage facts #shorts",
+      "world history facts for kids #shorts",
     ],
   },
   "Saints & Moral Stories": {
     MARATHI: [
       "sant tukaram story marathi #shorts",
-      "marathi moral story bodhkatha #shorts",
-      "swami vivekananda story marathi #shorts",
+      "sant dnyaneshwar story marathi #shorts",
+      "marathi bodhkatha moral story #shorts",
+      "sant namdev story marathi #shorts",
     ],
     HINDI: [
-      "swami vivekananda moral story hindi #shorts",
+      "gautam buddha moral story hindi #shorts",
       "kabir ke dohe kids hindi #shorts",
-      "hindi moral story kids #shorts",
+      "hindi moral story honesty kindness #shorts",
+      "swami vivekananda story hindi #shorts",
     ],
     ENGLISH: [
-      "moral stories for kids #shorts",
-      "swami vivekananda story kids #shorts",
+      "gautam buddha moral story kids #shorts",
+      "honesty kindness moral story kids #shorts",
+      "aesop fables moral story kids #shorts",
+      "helping others moral story kids #shorts",
     ],
   },
   "Gods, Mythology & Ethics": {
@@ -107,14 +119,17 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "hanuman story for kids #shorts",
       "ganesha animated story kids #shorts",
       "krishna moral story kids #shorts",
+      "ramayana ethics story kids #shorts",
     ],
     HINDI: [
       "bal hanuman story hindi #shorts",
-      "ramayan story for kids hindi #shorts",
+      "bal krishna leela kids hindi #shorts",
+      "bal ganesh story hindi #shorts",
     ],
     MARATHI: [
       "bal ganesh katha marathi #shorts",
       "ramayan story marathi #shorts",
+      "krishna katha marathi #shorts",
     ],
   },
   "Science, Nature & Curiosity": {
@@ -122,21 +137,25 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "science facts for kids #shorts",
       "nature animal facts kids #shorts",
       "easy science experiment for kids #shorts",
+      "human body facts for kids #shorts",
     ],
     MARATHI: [
       "science facts marathi #shorts",
       "vidnyan prayog marathi #shorts",
+      "nisarg mahiti marathi #shorts",
     ],
     HINDI: [
       "science facts for kids hindi #shorts",
       "science experiment kids hindi #shorts",
+      "animal facts kids hindi #shorts",
     ],
   },
   "Good Manners, Discipline & Life Skills": {
     ENGLISH: [
       "good manners for kids #shorts",
       "good habits story for kids #shorts",
-      "kindness moral story kids #shorts",
+      "sharing caring kids story #shorts",
+      "gratitude thank you kids #shorts",
     ],
     MARATHI: [
       "changlya savayi marathi kids #shorts",
@@ -150,18 +169,128 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
   "Storytelling, Folk Tales & Culture": {
     ENGLISH: [
       "panchatantra story kids english #shorts",
-      "bedtime moral story kids #shorts",
+      "akbar birbal story english #shorts",
+      "tenali rama story kids #shorts",
+      "bedtime moral fable kids #shorts",
     ],
     MARATHI: [
       "marathi goshti kids #shorts",
       "panchatantra story marathi #shorts",
+      "akbar birbal marathi #shorts",
     ],
     HINDI: [
       "panchatantra hindi kahani #shorts",
       "akbar birbal story hindi #shorts",
+      "tenali rama story hindi #shorts",
     ],
   },
 };
+
+const TOPIC_STOPWORDS = new Set([
+  "story",
+  "stories",
+  "moral",
+  "kids",
+  "short",
+  "shorts",
+  "hindi",
+  "marathi",
+  "english",
+  "video",
+  "animated",
+  "learn",
+  "facts",
+  "about",
+  "their",
+  "today",
+  "child",
+  "children",
+  "kahani",
+  "katha",
+  "goshta",
+  "motivational",
+  "inspirational",
+  "lesson",
+  "amazing",
+]);
+
+/**
+ * Extracts a primary topic token from a title so we can limit duplicates and interleave topics.
+ */
+export function extractPrimaryTopicKey(title: string): string {
+  const words = title
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 4 && !TOPIC_STOPWORDS.has(w));
+
+  // Recognize multi-mention figures first so variations cluster cleanly
+  const joined = words.join(" ");
+  const knownEntities = [
+    "vivekananda",
+    "tukaram",
+    "dnyaneshwar",
+    "buddha",
+    "siddhartha",
+    "kabir",
+    "shivaji",
+    "sambhaji",
+    "hanuman",
+    "ganesh",
+    "ganesha",
+    "krishna",
+    "ramayan",
+    "birbal",
+    "akbar",
+    "tenali",
+    "panchatantra",
+    "kalam",
+    "planet",
+    "planets",
+    "moon",
+    "space",
+  ];
+  for (const entity of knownEntities) {
+    if (joined.includes(entity)) return entity;
+  }
+  return words[0] ?? "general";
+}
+
+/**
+ * Caps any single topic to `maxPerTopic` items and interleaves items so consecutive Shorts
+ * are never about the exact same topic/figure.
+ */
+export function diversifyFeedOrder<
+  T extends { externalId: string; title: string }
+>(items: T[], maxPerTopic = 2): T[] {
+  const topicBuckets = new Map<string, T[]>();
+  for (const item of items) {
+    const key = extractPrimaryTopicKey(item.title);
+    const list = topicBuckets.get(key) ?? [];
+    if (list.length < maxPerTopic) {
+      list.push(item);
+      topicBuckets.set(key, list);
+    }
+  }
+
+  // Round-robin pick across topic buckets so consecutive items come from different topics
+  const queues = Array.from(topicBuckets.values()).sort(
+    () => Math.random() - 0.5
+  );
+  const result: T[] = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const q of queues) {
+      const next = q.shift();
+      if (next) {
+        result.push(next);
+        added = true;
+      }
+    }
+  }
+  return result;
+}
 
 interface CachedPoolEntry {
   fetchedAt: number;
@@ -171,9 +300,6 @@ interface CachedPoolEntry {
 const queryCache = new Map<string, CachedPoolEntry>();
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
-/**
- * Extracts vertical YouTube Shorts directly from ytInitialData without slow per-video oEmbed waterfalls.
- */
 function extractShortsFromHtml(
   html: string,
   theme: string,
@@ -233,7 +359,6 @@ function extractShortsFromHtml(
               if (typeof data?.label === "string") title = data.label;
             }
 
-            // Confirm vertical aspect ratio when thumbnail dimensions are included
             let isVertical = true;
             const thumbObj = rwe?.thumbnail as
               | { thumbnails?: Array<{ width?: number; height?: number }> }
@@ -316,7 +441,7 @@ async function fetchLiveShortsForQuery(
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), 3200);
     const res = await fetch(
       `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=IN`,
       {
@@ -335,7 +460,7 @@ async function fetchLiveShortsForQuery(
     const html = await res.text();
     const validItems = extractShortsFromHtml(html, theme, language).slice(
       0,
-      15
+      20
     );
     if (validItems.length > 0) {
       queryCache.set(cacheKey, { fetchedAt: Date.now(), items: validItems });
@@ -378,28 +503,25 @@ export async function discoverFilteredLiveShorts(params: {
       ? allowedLanguages
       : ["ENGLISH", "MARATHI", "HINDI"];
 
-  const queryJobs: Array<{ query: string; theme: string; language: string }> =
-    [];
+  // Build full list of all diverse queries across scheduled themes & languages
+  const allQueryJobs: Array<{
+    query: string;
+    theme: string;
+    language: string;
+  }> = [];
   for (const theme of targetThemes) {
     const langMap = THEME_QUERIES[theme] ?? {
       ENGLISH: [`${theme} kids #shorts`],
     };
     for (const lang of targetLangs) {
-      const list = langMap[lang];
-      if (list && list.length > 0) {
-        const picked = list[Math.floor(Math.random() * list.length)];
-        queryJobs.push({ query: picked, theme, language: lang });
+      const list = langMap[lang] ?? [];
+      for (const q of list) {
+        allQueryJobs.push({ query: q, theme, language: lang });
       }
     }
   }
 
-  // Run up to 2 discovery queries concurrently for fast initial load
-  const selectedJobs = queryJobs.sort(() => Math.random() - 0.5).slice(0, 2);
-  const batches = await Promise.all(
-    selectedJobs.map((j) =>
-      fetchLiveShortsForQuery(j.query, j.theme, j.language)
-    )
-  );
+  const shuffledJobs = allQueryJobs.sort(() => Math.random() - 0.5);
 
   const combinedRules: ActiveBlockRule[] = [
     ...blockRules,
@@ -413,40 +535,51 @@ export async function discoverFilteredLiveShorts(params: {
   ];
 
   const seen = new Set<string>();
-  const filtered: LiveShortItem[] = [];
+  const collected: LiveShortItem[] = [];
   let safetyFilteredCount = 0;
 
-  for (const item of batches.flat()) {
-    if (seen.has(item.externalId)) continue;
-    seen.add(item.externalId);
-
-    if (
-      disallowedExternalIds.has(item.externalId) ||
-      excludeIds.has(item.id) ||
-      excludeIds.has(item.externalId)
-    ) {
-      safetyFilteredCount++;
-      continue;
-    }
-
-    const evalRes = evaluateVideoEligibility(
-      {
-        ...item,
-        approvalStatus: "APPROVED",
-        tags: `${item.theme},${item.language},live-short`,
-      },
-      schedule,
-      combinedRules
+  // Query in small parallel waves (up to 3 at a time, max 2 waves) until we gather enough unseen Shorts
+  for (let offset = 0; offset < Math.min(shuffledJobs.length, 6); offset += 3) {
+    const wave = shuffledJobs.slice(offset, offset + 3);
+    const batches = await Promise.all(
+      wave.map((j) => fetchLiveShortsForQuery(j.query, j.theme, j.language))
     );
 
-    if (!evalRes.eligible) {
-      safetyFilteredCount++;
-      continue;
+    for (const item of batches.flat()) {
+      if (seen.has(item.externalId)) continue;
+      seen.add(item.externalId);
+
+      if (
+        disallowedExternalIds.has(item.externalId) ||
+        excludeIds.has(item.id) ||
+        excludeIds.has(item.externalId)
+      ) {
+        safetyFilteredCount++;
+        continue;
+      }
+
+      const evalRes = evaluateVideoEligibility(
+        {
+          ...item,
+          approvalStatus: "APPROVED",
+          tags: `${item.theme},${item.language},live-short`,
+        },
+        schedule,
+        combinedRules
+      );
+
+      if (!evalRes.eligible) {
+        safetyFilteredCount++;
+        continue;
+      }
+
+      collected.push(item);
     }
 
-    filtered.push(item);
-    if (filtered.length >= limit) break;
+    if (collected.length >= limit) break;
   }
 
-  return { items: filtered, safetyFilteredCount };
+  // Cap max 2 per topic & interleave so we never serve 3-5 videos of the same person in a row
+  const diversified = diversifyFeedOrder(collected, 2).slice(0, limit);
+  return { items: diversified, safetyFilteredCount };
 }

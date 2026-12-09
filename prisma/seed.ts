@@ -5,7 +5,7 @@ const prisma = new PrismaClient();
 
 async function main() {
   console.log("Seeding Childly database (verified vertical Shorts)...");
-  await runChildlySeed(prisma, true);
+  await runChildlySeed(prisma, false);
   console.log("Childly seed completed successfully!");
 }
 
