@@ -316,15 +316,16 @@ async function fetchLiveShortsForQuery(
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2800);
+    const timer = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=IN`,
       {
         signal: controller.signal,
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
           "Accept-Language": "en-US,en;q=0.9",
+          Cookie: "CONSENT=YES+cb; SOCS=CAI",
         },
       }
     );
