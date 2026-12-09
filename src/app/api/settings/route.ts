@@ -3,6 +3,8 @@ import { getParentSettings, isParentAuthorized } from "@/lib/auth";
 import { DAYS_OF_WEEK, getDayOfWeekFromDate } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const settings = await getParentSettings();
   const liveDay = getDayOfWeekFromDate();

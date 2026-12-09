@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { DAYS_OF_WEEK, parseJsonStringArray } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const rows = await prisma.weeklySchedule.findMany();
   const byDay = new Map(rows.map((r) => [r.dayOfWeek, r]));

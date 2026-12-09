@@ -40,21 +40,30 @@ export function createParentSessionToken(): string {
 }
 
 let seedInitPromise: Promise<void> | null = null;
+let hasVerifiedSeed = false;
 
 /**
  * Automatically seeds a fresh production database (e.g. newly deployed Vercel Postgres)
  * on first request if no weekly schedules exist yet.
  */
 export async function ensureDatabaseSeeded() {
+  if (hasVerifiedSeed) return;
   if (seedInitPromise) {
     return seedInitPromise;
   }
   const scheduleCount = await prisma.weeklySchedule.count();
-  if (scheduleCount > 0) return;
+  if (scheduleCount > 0) {
+    hasVerifiedSeed = true;
+    return;
+  }
 
-  seedInitPromise = runChildlySeed(prisma, false).finally(() => {
-    seedInitPromise = null;
-  });
+  seedInitPromise = runChildlySeed(prisma, false)
+    .then(() => {
+      hasVerifiedSeed = true;
+    })
+    .finally(() => {
+      seedInitPromise = null;
+    });
   return seedInitPromise;
 }
 
