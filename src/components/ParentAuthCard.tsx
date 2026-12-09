@@ -66,7 +66,7 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
           </div>
 
           <Link
-            href="/"
+            href="/watch"
             className="inline-flex items-center gap-1 rounded-full border border-stone-200 px-3 py-1.5 text-xs font-bold text-stone-600 hover:bg-stone-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

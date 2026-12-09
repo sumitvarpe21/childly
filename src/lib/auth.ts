@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { DAYS_OF_WEEK, DayOfWeek } from "./constants";
 import { prisma } from "./prisma";
@@ -101,6 +102,23 @@ export function getLoggedInAccount(
   const payload = verifySignedPayload<AccountSessionPayload>(token);
   if (!payload?.userId) return null;
   return payload;
+}
+
+export async function getLoggedInAccountFromCookies(): Promise<AccountSessionPayload | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(ACCOUNT_COOKIE_NAME)?.value;
+  const payload = verifySignedPayload<AccountSessionPayload>(token);
+  if (!payload?.userId) return null;
+  return payload;
+}
+
+export async function getDeviceTestDayFromCookies(): Promise<DayOfWeek | null> {
+  const cookieStore = await cookies();
+  const val = cookieStore.get(DEVICE_TEST_DAY_COOKIE)?.value?.toUpperCase();
+  if (val && DAYS_OF_WEEK.includes(val as DayOfWeek)) {
+    return val as DayOfWeek;
+  }
+  return null;
 }
 
 export function isPinUnlockedForUser(

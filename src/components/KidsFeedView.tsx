@@ -14,48 +14,21 @@ import {
   Pause,
   Hand,
 } from "lucide-react";
-import { DAY_LABELS, DayOfWeek, getDayOfWeekFromDate } from "@/lib/constants";
+import { DAY_LABELS, getDayOfWeekFromDate } from "@/lib/constants";
+import type { FeedVideoItem, KidsFeedPayload } from "@/lib/feed-service";
 import { PinLockModal } from "./PinLockModal";
 
-interface KidsVideo {
-  id: string;
-  platform: "YOUTUBE" | "INSTAGRAM";
-  externalId: string;
-  sourceUrl: string;
-  embedUrl: string;
-  title: string;
-  creatorName: string;
-  theme: string;
-  language: string;
-  ageGroup: string;
-  durationSeconds: number;
-  isLiveDiscovered?: boolean;
+interface KidsFeedViewProps {
+  initialFeed?: KidsFeedPayload;
 }
 
-interface FeedResponse {
-  effectiveDay: DayOfWeek;
-  isTestDayOverride: boolean;
-  isParentLoggedIn?: boolean;
-  liveDiscoveryEnabled: boolean;
-  watchDate: string;
-  schedule: {
-    dayOfWeek: DayOfWeek;
-    themes: string[];
-    allowedLanguages: string[];
-    allowedPlatforms: string[];
-    description: string;
-  } | null;
-  clipsWatchedToday: number;
-  totalCatalogCount: number;
-  filteredOutCount: number;
-  videos: KidsVideo[];
-}
-
-export function KidsFeedView() {
+export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const router = useRouter();
-  const [feed, setFeed] = useState<FeedResponse | null>(null);
-  const [videos, setVideos] = useState<KidsVideo[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [feed, setFeed] = useState<KidsFeedPayload | null>(initialFeed ?? null);
+  const [videos, setVideos] = useState<FeedVideoItem[]>(
+    initialFeed?.videos ?? []
+  );
+  const [loading, setLoading] = useState(!initialFeed);
   const [fetchingMore, setFetchingMore] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [fallbackActive, setFallbackActive] = useState(false);
@@ -81,8 +54,8 @@ export function KidsFeedView() {
     null
   );
 
-  const loadFeed = useCallback(async () => {
-    setLoading(true);
+  const loadFeed = useCallback(async (backgroundMerge = false) => {
+    if (!backgroundMerge) setLoading(true);
     try {
       const clientDay = getDayOfWeekFromDate();
       const testDay =
@@ -95,17 +68,27 @@ export function KidsFeedView() {
       const res = await fetch(`/api/feed?${qs.toString()}`, {
         cache: "no-store",
       });
-      const data: FeedResponse = await res.json();
+      const data: KidsFeedPayload = await res.json();
       setFeed(data);
-      setVideos(data.videos ?? []);
-      setCurrentIndex(0);
-      setFallbackActive(false);
+
+      if (backgroundMerge && initialFeed && data.effectiveDay === initialFeed.effectiveDay) {
+        // Keep the already-rendered first Short steady, and append newly discovered live Shorts
+        setVideos((prev) => {
+          const seen = new Set(prev.map((x) => x.externalId));
+          const fresh = (data.videos ?? []).filter((v) => !seen.has(v.externalId));
+          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+        });
+      } else {
+        setVideos(data.videos ?? []);
+        setCurrentIndex(0);
+        setFallbackActive(false);
+      }
     } catch {
       // Keep graceful UI
     } finally {
-      setLoading(false);
+      if (!backgroundMerge) setLoading(false);
     }
-  }, []);
+  }, [initialFeed]);
 
   const fetchMoreLiveClips = useCallback(async () => {
     if (fetchingMore || !feed?.liveDiscoveryEnabled) return;
@@ -123,7 +106,7 @@ export function KidsFeedView() {
       const res = await fetch(`/api/feed?${qs.toString()}`, {
         cache: "no-store",
       });
-      const data: FeedResponse = await res.json();
+      const data: KidsFeedPayload = await res.json();
       if (Array.isArray(data.videos) && data.videos.length > 0) {
         setVideos((prev) => {
           const seen = new Set(prev.map((x) => x.externalId));
@@ -139,10 +122,10 @@ export function KidsFeedView() {
   }, [fetchingMore, feed?.liveDiscoveryEnabled, videos]);
 
   useEffect(() => {
-    loadFeed();
-  }, [loadFeed]);
+    // Hydrate live Shorts silently on top of SSR initialFeed (or load full feed if no SSR data)
+    loadFeed(Boolean(initialFeed && initialFeed.videos.length > 0));
+  }, [loadFeed, initialFeed]);
 
-  // Pre-fetch next real-time filtered batch when child nears the end of current batch
   useEffect(() => {
     if (
       videos.length > 0 &&
@@ -151,7 +134,12 @@ export function KidsFeedView() {
     ) {
       fetchMoreLiveClips();
     }
-  }, [currentIndex, videos.length, feed?.liveDiscoveryEnabled, fetchMoreLiveClips]);
+  }, [
+    currentIndex,
+    videos.length,
+    feed?.liveDiscoveryEnabled,
+    fetchMoreLiveClips,
+  ]);
 
   const currentVideo = videos[currentIndex] ?? null;
 
@@ -223,7 +211,6 @@ export function KidsFeedView() {
 
     await new Promise((r) => setTimeout(r, 220));
 
-    // Passively log what was watched (never locks playback!)
     fetch("/api/watch-logs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -281,7 +268,6 @@ export function KidsFeedView() {
     }, 320);
   }, [videos.length, currentIndex]);
 
-  // Keyboard navigation
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (pinModalOpen || !currentVideo) return;
@@ -297,7 +283,6 @@ export function KidsFeedView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pinModalOpen, currentVideo, commitNext, commitPrevious]);
 
-  // Trackpad / mouse wheel scrolling anywhere
   function handleWheel(e: React.WheelEvent) {
     if (pinModalOpen || !currentVideo) return;
     if (Math.abs(e.deltaY) < 25) return;
@@ -308,7 +293,6 @@ export function KidsFeedView() {
     }
   }
 
-  // Unified Pointer Events across the ENTIRE 9:16 card (Touch + Mouse Drag)
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (transitionLockRef.current || !currentVideo) return;
     if ((e.target as HTMLElement).closest("button")) return;
@@ -408,20 +392,17 @@ export function KidsFeedView() {
       onWheel={handleWheel}
       className="flex min-h-[100dvh] flex-col bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40 select-none"
     >
-      {/* Top Safe Header — NO Search Bar, NO Clip Count Cap */}
+      {/* Distraction-free Kids Header */}
       <header className="sticky top-0 z-30 border-b border-amber-200/70 bg-[#FFFBF2]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-2xl items-center justify-between px-4 py-2.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">
-              <Sparkles className="h-5 w-5" />
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-sm">
+              <Sparkles className="h-4 w-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-base font-extrabold tracking-tight text-stone-900">
                   childly
-                </span>
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                  Filtered Feed
                 </span>
                 {feed?.isTestDayOverride && (
                   <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
@@ -429,19 +410,19 @@ export function KidsFeedView() {
                   </span>
                 )}
               </div>
-              <p className="text-[11px] font-medium text-stone-600">
+              <p className="truncate text-[11px] font-medium text-stone-600">
                 {dayLabel} • {themeBanner}
               </p>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={loadFeed}
+              onClick={() => loadFeed(false)}
               disabled={loading}
-              title="Refresh filtered Shorts & Reels"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:bg-amber-50 disabled:opacity-50"
+              title="Refresh Shorts & Reels"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm transition hover:bg-amber-50 disabled:opacity-50"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
@@ -456,10 +437,11 @@ export function KidsFeedView() {
                   router.push("/parent");
                 }
               }}
-              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"
+              title="Parent Settings"
+              aria-label="Parent Settings"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"
             >
               <Lock className="h-3.5 w-3.5 text-amber-600" />
-              {feed?.isParentLoggedIn ? "Parent" : "Login"}
             </button>
           </div>
         </div>
@@ -467,17 +449,15 @@ export function KidsFeedView() {
 
       {/* Main Unlimited Swipeable Shorts & Reels Stage */}
       <main className="flex flex-1 flex-col items-center justify-center overflow-hidden px-3 py-3">
-        {/* Loading State */}
         {loading && (
           <div className="flex aspect-[9/16] h-[calc(100dvh-100px)] max-h-[760px] flex-col items-center justify-center rounded-[28px] border border-amber-200 bg-white p-6 text-center shadow-md">
             <RefreshCw className="mb-3 h-8 w-8 animate-spin text-amber-500" />
             <p className="text-sm font-semibold text-stone-600">
-              Filtering today&apos;s Shorts &amp; Reels...
+              Loading today&apos;s feed...
             </p>
           </div>
         )}
 
-        {/* Empty Feed State */}
         {!loading && videos.length === 0 && (
           <div className="mx-auto max-w-md rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-md">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-600">
@@ -503,12 +483,12 @@ export function KidsFeedView() {
               className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white hover:bg-amber-600"
             >
               <Lock className="h-3.5 w-3.5" />
-              {feed?.isParentLoggedIn ? "Open Parent Mode" : "Parent Login"}
+              Open Parent Hub
             </button>
           </div>
         )}
 
-        {/* Active Full-Screen 9:16 YT Shorts / Reels Swipe Viewport */}
+        {/* Full-Screen 9:16 Swipe Viewport */}
         {!loading && currentVideo && (
           <div
             ref={stageRef}
@@ -547,18 +527,14 @@ export function KidsFeedView() {
                   <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
                     <AlertCircle className="h-8 w-8" />
                   </div>
-                  <span className="mb-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                    {currentVideo.platform} Embed Restricted
-                  </span>
                   <h3 className="text-lg font-bold leading-snug">
                     {currentVideo.title}
                   </h3>
                   <p className="mt-1 text-xs text-stone-300">
-                    by {currentVideo.creatorName} • {currentVideo.language}
+                    by {currentVideo.creatorName}
                   </p>
                   <p className="mt-4 max-w-xs text-xs leading-relaxed text-stone-400">
-                    This creator disabled embedded playback. Swipe up anywhere
-                    on the screen to watch the next filtered Short or Reel.
+                    This creator disabled embedded playback. Swipe to continue.
                   </p>
                 </div>
               )}
