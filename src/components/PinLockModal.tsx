@@ -7,6 +7,7 @@ interface PinLockModalProps {
   isOpen: boolean;
   onClose?: () => void;
   onSuccess: () => void;
+  onSignOut?: () => void;
   title?: string;
   subtitle?: string;
   inline?: boolean;
@@ -16,8 +17,9 @@ export function PinLockModal({
   isOpen,
   onClose,
   onSuccess,
+  onSignOut,
   title = "Enter Parent PIN",
-  subtitle = "Default PIN is 1234 (changeable inside Parent Settings)",
+  subtitle = "Enter your 4–6 digit Kids-Lock PIN",
   inline = false,
 }: PinLockModalProps) {
   const [pin, setPin] = useState("");
@@ -163,6 +165,16 @@ export function PinLockModal({
         <ShieldCheck className="h-4 w-4" />
         {loading ? "Verifying..." : "Unlock Parent Mode"}
       </button>
+
+      {onSignOut && (
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="mt-3 w-full text-center text-xs font-semibold text-stone-500 underline-offset-2 hover:text-stone-800 hover:underline"
+        >
+          Sign out &amp; switch Parent account
+        </button>
+      )}
     </div>
   );
 

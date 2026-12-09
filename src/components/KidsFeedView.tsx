@@ -38,6 +38,7 @@ interface KidsVideo {
 interface FeedResponse {
   effectiveDay: DayOfWeek;
   isTestDayOverride: boolean;
+  isParentLoggedIn?: boolean;
   liveDiscoveryEnabled: boolean;
   watchDate: string;
   schedule: {
@@ -451,11 +452,17 @@ export function KidsFeedView() {
             </button>
             <button
               type="button"
-              onClick={() => setPinModalOpen(true)}
+              onClick={() => {
+                if (feed?.isParentLoggedIn) {
+                  setPinModalOpen(true);
+                } else {
+                  router.push("/parent");
+                }
+              }}
               className="flex items-center gap-1 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"
             >
               <Lock className="h-3.5 w-3.5 text-amber-600" />
-              Parent
+              {feed?.isParentLoggedIn ? "Parent" : "Parent Login"}
             </button>
           </div>
         </div>
@@ -489,11 +496,17 @@ export function KidsFeedView() {
             </p>
             <button
               type="button"
-              onClick={() => setPinModalOpen(true)}
+              onClick={() => {
+                if (feed?.isParentLoggedIn) {
+                  setPinModalOpen(true);
+                } else {
+                  router.push("/parent");
+                }
+              }}
               className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white hover:bg-amber-600"
             >
               <Lock className="h-3.5 w-3.5" />
-              Open Parent Mode
+              {feed?.isParentLoggedIn ? "Open Parent Mode" : "Parent Login"}
             </button>
           </div>
         )}

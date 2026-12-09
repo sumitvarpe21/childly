@@ -1,12 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDeviceTestDay, isParentAuthorized } from "@/lib/auth";
+import {
+  getDeviceTestDay,
+  getLoggedInAccount,
+  requireAuthenticatedParent,
+} from "@/lib/auth";
 import { getDayOfWeekFromDate, getLocalDateKey } from "@/lib/constants";
 import { evaluateVideoEligibility } from "@/lib/filter-engine";
 import { prisma } from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
   const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
@@ -14,11 +24,12 @@ export async function GET(req: NextRequest) {
 
   const [todayLogs, recentLogs] = await Promise.all([
     prisma.watchLog.findMany({
-      where: { watchDate },
+      where: { parentId: auth.user.id, watchDate },
       include: { video: true },
       orderBy: { watchedAt: "desc" },
     }),
     prisma.watchLog.findMany({
+      where: { parentId: auth.user.id },
       take: 40,
       include: { video: true },
       orderBy: { watchedAt: "desc" },
@@ -69,18 +80,30 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const account = getLoggedInAccount(req);
+    const activeParentId = account?.userId ?? null;
     const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
     const watchDate = getLocalDateKey();
 
     const [catalogVideo, schedule, blockRules, todayCount] = await Promise.all([
       videoId && !videoId.startsWith("live-")
-        ? prisma.video.findUnique({ where: { id: videoId } })
+        ? prisma.video.findFirst({
+            where: { id: videoId, parentId: activeParentId },
+          })
         : externalId
-          ? prisma.video.findFirst({ where: { externalId } })
+          ? prisma.video.findFirst({
+              where: { externalId, parentId: activeParentId },
+            })
           : Promise.resolve(null),
-      prisma.weeklySchedule.findUnique({ where: { dayOfWeek: effectiveDay } }),
-      prisma.blocklistRule.findMany({ where: { isActive: true } }),
-      prisma.watchLog.count({ where: { watchDate } }),
+      prisma.weeklySchedule.findFirst({
+        where: { parentId: activeParentId, dayOfWeek: effectiveDay },
+      }),
+      prisma.blocklistRule.findMany({
+        where: { parentId: activeParentId, isActive: true },
+      }),
+      prisma.watchLog.count({
+        where: { parentId: activeParentId, watchDate },
+      }),
     ]);
 
     if (catalogVideo) {
@@ -101,6 +124,7 @@ export async function POST(req: NextRequest) {
 
       const log = await prisma.watchLog.create({
         data: {
+          parentId: activeParentId,
           videoId: catalogVideo.id,
           externalId: catalogVideo.externalId,
           platform: catalogVideo.platform,
@@ -123,9 +147,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Live-discovered Short watch log (no daily limit cap!)
     const log = await prisma.watchLog.create({
       data: {
+        parentId: activeParentId,
         videoId: null,
         externalId,
         platform,
@@ -155,11 +179,17 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
   const watchDate = getLocalDateKey();
-  await prisma.watchLog.deleteMany({ where: { watchDate } });
+  await prisma.watchLog.deleteMany({
+    where: { parentId: auth.user.id, watchDate },
+  });
   return NextResponse.json({ reset: true, watchDate });
 }

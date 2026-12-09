@@ -7,67 +7,98 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model ParentUser {
+  id                   String           @id @default(cuid())
+  email                String           @unique
+  name                 String
+  passwordHash         String
+  pinCode              String           @default("1234")
+  liveDiscoveryEnabled Boolean          @default(true)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  schedules            WeeklySchedule[]
+  videos               Video[]
+  blockRules           BlocklistRule[]
+  watchLogs            WatchLog[]
+}
+
 model ParentSettings {
   id                   Int      @id @default(1)
   pinCode              String   @default("1234")
-  dailyClipLimit       Int      @default(0) // 0 = unlimited (no watch count cap)
+  dailyClipLimit       Int      @default(0)
   liveDiscoveryEnabled Boolean  @default(true)
   testDayOverride      String?
   updatedAt            DateTime @updatedAt
 }
 
 model WeeklySchedule {
-  id                     String   @id @default(cuid())
-  dayOfWeek              String   @unique
-  themes                 String   // JSON string array of theme names
-  allowedLanguages       String   // JSON string array e.g. ["MARATHI","HINDI","ENGLISH"]
-  allowedPlatforms       String   // JSON string array e.g. ["YOUTUBE","INSTAGRAM"]
+  id                     String      @id @default(cuid())
+  parentId               String?
+  parent                 ParentUser? @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  dayOfWeek              String
+  themes                 String      // JSON string array of theme names
+  allowedLanguages       String      // JSON string array e.g. ["MARATHI","HINDI","ENGLISH"]
+  allowedPlatforms       String      // JSON string array e.g. ["YOUTUBE","INSTAGRAM"]
   dailyClipLimitOverride Int?
   description            String?
-  updatedAt              DateTime @updatedAt
+  updatedAt              DateTime    @updatedAt
+
+  @@unique([parentId, dayOfWeek])
+  @@index([parentId])
 }
 
 model Video {
-  id              String     @id @default(cuid())
-  platform        String     // "YOUTUBE" | "INSTAGRAM"
-  externalId      String     // Normalized YouTube ID or Instagram Reel shortcode
+  id              String      @id @default(cuid())
+  parentId        String?
+  parent          ParentUser? @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  platform        String      // "YOUTUBE" | "INSTAGRAM"
+  externalId      String      // Normalized YouTube ID or Instagram Reel shortcode
   sourceUrl       String
   embedUrl        String
   title           String
   creatorName     String
   theme           String
-  language        String     // "MARATHI" | "HINDI" | "ENGLISH"
-  ageGroup        String     @default("6-12")
-  durationSeconds Int        @default(45)
-  approvalStatus  String     @default("PENDING") // "APPROVED" | "PENDING" | "BLOCKED"
-  tags            String     @default("") // Comma-separated lowercase tags
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
+  language        String      // "MARATHI" | "HINDI" | "ENGLISH"
+  ageGroup        String      @default("6-12")
+  durationSeconds Int         @default(45)
+  approvalStatus  String      @default("PENDING") // "APPROVED" | "PENDING" | "BLOCKED"
+  tags            String      @default("")
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
   watchLogs       WatchLog[]
 
-  @@unique([platform, externalId])
+  @@unique([parentId, platform, externalId])
+  @@index([parentId])
 }
 
 model BlocklistRule {
-  id        String   @id @default(cuid())
-  ruleType  String   // "VIDEO_ID" | "CREATOR" | "KEYWORD"
+  id        String      @id @default(cuid())
+  parentId  String?
+  parent    ParentUser? @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  ruleType  String      // "VIDEO_ID" | "CREATOR" | "KEYWORD"
   value     String
   reason    String?
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
+  isActive  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+
+  @@index([parentId])
 }
 
 model WatchLog {
-  id          String   @id @default(cuid())
+  id          String      @id @default(cuid())
+  parentId    String?
+  parent      ParentUser? @relation(fields: [parentId], references: [id], onDelete: Cascade)
   videoId     String?
-  video       Video?   @relation(fields: [videoId], references: [id], onDelete: SetNull)
+  video       Video?      @relation(fields: [videoId], references: [id], onDelete: SetNull)
   externalId  String?
-  platform    String   @default("YOUTUBE")
-  title       String   @default("")
-  creatorName String   @default("")
-  sourceUrl   String   @default("")
+  platform    String      @default("YOUTUBE")
+  title       String      @default("")
+  creatorName String      @default("")
+  sourceUrl   String      @default("")
   dayOfWeek   String
-  watchDate   String   // YYYY-MM-DD
+  watchDate   String      // YYYY-MM-DD
   theme       String
-  watchedAt   DateTime @default(now())
+  watchedAt   DateTime    @default(now())
+
+  @@index([parentId, watchDate])
 }

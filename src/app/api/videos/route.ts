@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDeviceTestDay, isParentAuthorized } from "@/lib/auth";
+import { getDeviceTestDay, requireAuthenticatedParent } from "@/lib/auth";
 import {
   APPROVAL_STATUSES,
   getDayOfWeekFromDate,
@@ -9,20 +9,30 @@ import { evaluateVideoEligibility } from "@/lib/filter-engine";
 import { prisma } from "@/lib/prisma";
 import { parseVideoUrl } from "@/lib/video-url";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
-  const [videos, rules] = await Promise.all([
-    prisma.video.findMany({ orderBy: { createdAt: "desc" } }),
-    prisma.blocklistRule.findMany({ where: { isActive: true } }),
-  ]);
-
   const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
-  const todaySchedule = await prisma.weeklySchedule.findUnique({
-    where: { dayOfWeek: effectiveDay },
-  });
+  const [videos, rules, todaySchedule] = await Promise.all([
+    prisma.video.findMany({
+      where: { parentId: auth.user.id },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.blocklistRule.findMany({
+      where: { parentId: auth.user.id, isActive: true },
+    }),
+    prisma.weeklySchedule.findFirst({
+      where: { parentId: auth.user.id, dayOfWeek: effectiveDay },
+    }),
+  ]);
 
   const annotated = videos.map((video) => {
     const evalResult = evaluateVideoEligibility(video, todaySchedule, rules);
@@ -38,8 +48,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
   try {
@@ -47,7 +61,6 @@ export async function POST(req: NextRequest) {
     const rawUrl = String(body.sourceUrl ?? "");
     const parsed = parseVideoUrl(rawUrl);
 
-    // Optional live check via YouTube oEmbed: reject horizontal regular videos
     if (parsed.platform === "YOUTUBE") {
       try {
         const controller = new AbortController();
@@ -74,7 +87,7 @@ export async function POST(req: NextRequest) {
           }
         }
       } catch {
-        // Ignore network/timeout issues and rely on URL format validation
+        // Fallback to URL validation
       }
     }
 
@@ -114,12 +127,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existing = await prisma.video.findUnique({
+    const existing = await prisma.video.findFirst({
       where: {
-        platform_externalId: {
-          platform: parsed.platform,
-          externalId: parsed.externalId,
-        },
+        parentId: auth.user.id,
+        platform: parsed.platform,
+        externalId: parsed.externalId,
       },
     });
 
@@ -132,6 +144,7 @@ export async function POST(req: NextRequest) {
 
     const created = await prisma.video.create({
       data: {
+        parentId: auth.user.id,
         platform: parsed.platform,
         externalId: parsed.externalId,
         sourceUrl: parsed.sourceUrl,

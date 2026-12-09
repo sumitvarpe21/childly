@@ -32,6 +32,7 @@ import {
 } from "@/lib/constants";
 import { evaluateVideoEligibility } from "@/lib/filter-engine";
 import { parseVideoUrl } from "@/lib/video-url";
+import { ParentAuthCard } from "./ParentAuthCard";
 import { PinLockModal } from "./PinLockModal";
 
 interface SettingsData {
@@ -135,7 +136,14 @@ function recomputeAnnotations(
 }
 
 export function ParentDashboardView() {
-  const [authorized, setAuthorized] = useState<boolean | null>(null);
+  const [authStatus, setAuthStatus] = useState<
+    "checking" | "unauthenticated" | "pin_locked" | "authorized"
+  >("checking");
+  const [parentUser, setParentUser] = useState<{
+    id: string;
+    name: string;
+    email: string;
+  } | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("catalog");
   const [savingDay, setSavingDay] = useState<DayOfWeek | null>(null);
@@ -198,10 +206,14 @@ export function ParentDashboardView() {
         cache: "no-store",
       });
       if (res.status === 401) {
-        setAuthorized(false);
+        const errData = await res.json().catch(() => ({}));
+        setAuthStatus(
+          errData?.code === "PIN_LOCKED" ? "pin_locked" : "unauthenticated"
+        );
         return;
       }
       const data = await res.json();
+      setParentUser(data.user ?? null);
       setSettings(data.settings);
       setSchedules(data.schedules ?? []);
       setVideos(data.videos ?? []);
@@ -216,12 +228,19 @@ export function ParentDashboardView() {
     fetch("/api/auth/verify-pin", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
-        setAuthorized(Boolean(d.authorized));
-        if (d.authorized) {
-          loadBootstrap();
+        if (!d.authenticated) {
+          setAuthStatus("unauthenticated");
+          return;
         }
+        setParentUser(d.user ?? null);
+        if (!d.pinUnlocked) {
+          setAuthStatus("pin_locked");
+          return;
+        }
+        setAuthStatus("authorized");
+        loadBootstrap();
       })
-      .catch(() => setAuthorized(false));
+      .catch(() => setAuthStatus("unauthenticated"));
   }, [loadBootstrap]);
 
   // Live URL preview when adding a video
@@ -252,9 +271,23 @@ export function ParentDashboardView() {
     });
   }, [videos, statusFilter, themeFilter, langFilter, searchQuery]);
 
-  async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setAuthorized(false);
+  async function handleLockPin() {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "lock" }),
+    });
+    setAuthStatus("pin_locked");
+  }
+
+  async function handleSignOut() {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "signout" }),
+    });
+    setParentUser(null);
+    setAuthStatus("unauthenticated");
   }
 
   // Per-device Test-Day Simulator (never touches global DB — instant 0ms switch!)
@@ -526,7 +559,7 @@ export function ParentDashboardView() {
     await fetch(`/api/blocklist/${id}`, { method: "DELETE" });
   }
 
-  if (authorized === null) {
+  if (authStatus === "checking") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#FFFBF2]">
         <p className="text-sm font-semibold text-stone-500">
@@ -536,17 +569,33 @@ export function ParentDashboardView() {
     );
   }
 
-  if (!authorized) {
+  if (authStatus === "unauthenticated") {
+    return (
+      <ParentAuthCard
+        onSuccess={() => {
+          setAuthStatus("authorized");
+          loadBootstrap();
+        }}
+      />
+    );
+  }
+
+  if (authStatus === "pin_locked") {
     return (
       <PinLockModal
         inline
         isOpen
         title="Parent Dashboard Locked"
-        subtitle="Enter your 4–6 digit PIN (default: 1234)"
+        subtitle={
+          parentUser
+            ? `Signed in as ${parentUser.email} • Enter your PIN`
+            : "Enter your 4–6 digit Kids-Lock PIN"
+        }
         onSuccess={() => {
-          setAuthorized(true);
+          setAuthStatus("authorized");
           loadBootstrap();
         }}
+        onSignOut={handleSignOut}
       />
     );
   }
@@ -580,6 +629,11 @@ export function ParentDashboardView() {
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                   Parent Dashboard
                 </span>
+                {parentUser && (
+                  <span className="hidden rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 sm:inline">
+                    {parentUser.name} ({parentUser.email})
+                  </span>
+                )}
               </div>
               <p className="text-xs text-stone-500">
                 Active Day (This Device):{" "}
@@ -604,11 +658,18 @@ export function ParentDashboardView() {
             </Link>
             <button
               type="button"
-              onClick={handleLogout}
+              onClick={handleLockPin}
               className="inline-flex items-center gap-1.5 rounded-2xl border border-stone-200 bg-white px-3.5 py-2 text-xs font-bold text-stone-700 hover:bg-stone-50"
             >
+              Lock PIN
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+            >
               <LogOut className="h-3.5 w-3.5" />
-              Lock
+              Sign Out
             </button>
           </div>
         </div>

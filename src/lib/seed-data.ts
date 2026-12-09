@@ -320,7 +320,7 @@ export const INITIAL_SEED_VIDEOS: SeedVideoInput[] = [
     tags: "abdul kalam,storytelling,hindi,culture",
   },
 
-  // UNAPPROVED / BLOCKED EXAMPLES (Demonstrates strict filtering in Kids Mode!)
+  // UNAPPROVED / BLOCKED EXAMPLES
   {
     url: "https://www.youtube.com/shorts/dQw4w9WgXcQ",
     title: "Extreme Street Prank Gone Wrong!",
@@ -356,6 +356,131 @@ export const INITIAL_SEED_VIDEOS: SeedVideoInput[] = [
   },
 ];
 
+/**
+ * Seeds weekly schedules, starter Shorts, and starter blocklist rules for a specific parentId
+ * (or parentId = null for the default public Kids Mode starter feed).
+ */
+export async function seedScope(
+  prisma: PrismaClient,
+  parentId: string | null,
+  resetCatalog = false
+) {
+  if (resetCatalog) {
+    await prisma.watchLog.deleteMany({ where: { parentId } });
+    await prisma.video.deleteMany({ where: { parentId } });
+    await prisma.weeklySchedule.deleteMany({ where: { parentId } });
+    await prisma.blocklistRule.deleteMany({ where: { parentId } });
+  }
+
+  // Weekly schedules
+  const existingSchedules = await prisma.weeklySchedule.findMany({
+    where: { parentId },
+    select: { dayOfWeek: true },
+  });
+  const existingDays = new Set(existingSchedules.map((s) => s.dayOfWeek));
+
+  const missingDays = DAYS_OF_WEEK.filter((d) => !existingDays.has(d));
+  if (missingDays.length > 0) {
+    await prisma.weeklySchedule.createMany({
+      data: missingDays.map((day) => {
+        const defaults = DEFAULT_WEEKLY_MAP[day];
+        return {
+          parentId,
+          dayOfWeek: day,
+          themes: JSON.stringify(defaults.themes),
+          allowedLanguages: JSON.stringify([...LANGUAGES]),
+          allowedPlatforms: JSON.stringify([...PLATFORMS]),
+          description: defaults.description,
+        };
+      }),
+    });
+  }
+
+  // Videos
+  const existingVideos = await prisma.video.findMany({
+    where: { parentId },
+    select: { platform: true, externalId: true },
+  });
+  const existingKeys = new Set(
+    existingVideos.map((v) => `${v.platform}:${v.externalId}`)
+  );
+
+  const toCreate: Array<{
+    parentId: string | null;
+    platform: string;
+    externalId: string;
+    sourceUrl: string;
+    embedUrl: string;
+    title: string;
+    creatorName: string;
+    theme: string;
+    language: string;
+    ageGroup: string;
+    durationSeconds: number;
+    approvalStatus: string;
+    tags: string;
+  }> = [];
+
+  for (const item of INITIAL_SEED_VIDEOS) {
+    const parsed = parseVideoUrl(item.url);
+    const key = `${parsed.platform}:${parsed.externalId}`;
+    if (existingKeys.has(key)) continue;
+    existingKeys.add(key);
+
+    toCreate.push({
+      parentId,
+      platform: parsed.platform,
+      externalId: parsed.externalId,
+      sourceUrl: parsed.sourceUrl,
+      embedUrl: parsed.embedUrl,
+      title: item.title,
+      creatorName: item.creatorName,
+      theme: item.theme,
+      language: item.language,
+      ageGroup: item.ageGroup,
+      durationSeconds: item.durationSeconds,
+      approvalStatus: item.approvalStatus,
+      tags: item.tags,
+    });
+  }
+
+  if (toCreate.length > 0) {
+    await prisma.video.createMany({ data: toCreate });
+  }
+
+  // Blocklist rules
+  const existingRules = await prisma.blocklistRule.count({
+    where: { parentId },
+  });
+  if (existingRules === 0) {
+    await prisma.blocklistRule.createMany({
+      data: [
+        {
+          parentId,
+          ruleType: "KEYWORD",
+          value: "prank",
+          reason: "Block prank Shorts/Reels from Kids Mode",
+          isActive: true,
+        },
+        {
+          parentId,
+          ruleType: "KEYWORD",
+          value: "roast",
+          reason: "Block roast/insult humor",
+          isActive: true,
+        },
+        {
+          parentId,
+          ruleType: "CREATOR",
+          value: "@noisypranks",
+          reason: "Unfiltered prank channel",
+          isActive: true,
+        },
+      ],
+    });
+  }
+}
+
 export async function runChildlySeed(prisma: PrismaClient, resetCatalog = false) {
   await prisma.parentSettings.upsert({
     where: { id: 1 },
@@ -369,81 +494,5 @@ export async function runChildlySeed(prisma: PrismaClient, resetCatalog = false)
     },
   });
 
-  for (const day of DAYS_OF_WEEK) {
-    const defaults = DEFAULT_WEEKLY_MAP[day];
-    await prisma.weeklySchedule.upsert({
-      where: { dayOfWeek: day },
-      update: {},
-      create: {
-        dayOfWeek: day,
-        themes: JSON.stringify(defaults.themes),
-        allowedLanguages: JSON.stringify([...LANGUAGES]),
-        allowedPlatforms: JSON.stringify([...PLATFORMS]),
-        description: defaults.description,
-      },
-    });
-  }
-
-  if (resetCatalog) {
-    await prisma.watchLog.deleteMany();
-    await prisma.video.deleteMany();
-  }
-
-  const seenKeys = new Set<string>();
-  for (const item of INITIAL_SEED_VIDEOS) {
-    const parsed = parseVideoUrl(item.url);
-    const dedupeKey = `${parsed.platform}:${parsed.externalId}`;
-    if (seenKeys.has(dedupeKey)) continue;
-    seenKeys.add(dedupeKey);
-
-    await prisma.video.upsert({
-      where: {
-        platform_externalId: {
-          platform: parsed.platform,
-          externalId: parsed.externalId,
-        },
-      },
-      update: {},
-      create: {
-        platform: parsed.platform,
-        externalId: parsed.externalId,
-        sourceUrl: parsed.sourceUrl,
-        embedUrl: parsed.embedUrl,
-        title: item.title,
-        creatorName: item.creatorName,
-        theme: item.theme,
-        language: item.language,
-        ageGroup: item.ageGroup,
-        durationSeconds: item.durationSeconds,
-        approvalStatus: item.approvalStatus,
-        tags: item.tags,
-      },
-    });
-  }
-
-  const existingRules = await prisma.blocklistRule.count();
-  if (existingRules === 0) {
-    await prisma.blocklistRule.createMany({
-      data: [
-        {
-          ruleType: "KEYWORD",
-          value: "prank",
-          reason: "Block prank Shorts/Reels from Kids Mode",
-          isActive: true,
-        },
-        {
-          ruleType: "KEYWORD",
-          value: "roast",
-          reason: "Block roast/insult humor",
-          isActive: true,
-        },
-        {
-          ruleType: "CREATOR",
-          value: "@noisypranks",
-          reason: "Unfiltered prank channel",
-          isActive: true,
-        },
-      ],
-    });
-  }
+  await seedScope(prisma, null, resetCatalog);
 }

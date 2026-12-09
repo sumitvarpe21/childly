@@ -1,83 +1,153 @@
 import crypto from "crypto";
-import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { DAYS_OF_WEEK, DayOfWeek } from "./constants";
 import { prisma } from "./prisma";
 import { runChildlySeed } from "./seed-data";
 
-export const PARENT_COOKIE_NAME = "childly_parent_session";
+export const ACCOUNT_COOKIE_NAME = "childly_account_session";
+export const PIN_COOKIE_NAME = "childly_parent_pin_session";
 export const DEVICE_TEST_DAY_COOKIE = "childly_test_day";
 
 function getSecret(): string {
   return process.env.CHILDLY_SESSION_SECRET || "childly-local-dev-secret";
 }
 
-function signToken(payload: string): string {
+function signPayload(payloadObj: Record<string, unknown>): string {
+  const b64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString(
+    "base64url"
+  );
   const sig = crypto
     .createHmac("sha256", getSecret())
-    .update(payload)
-    .digest("hex");
-  return `${payload}.${sig}`;
+    .update(b64)
+    .digest("base64url");
+  return `${b64}.${sig}`;
 }
 
-function verifyToken(token: string | undefined): boolean {
-  if (!token) return false;
+function verifySignedPayload<T>(token: string | undefined): T | null {
+  if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
-  const [payload, sig] = parts;
+  if (parts.length !== 2) return null;
+  const [b64, sig] = parts;
   const expected = crypto
     .createHmac("sha256", getSecret())
-    .update(payload)
-    .digest("hex");
+    .update(b64)
+    .digest("base64url");
   try {
-    return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+    return JSON.parse(Buffer.from(b64, "base64url").toString("utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const [salt, keyHex] = storedHash.split(":");
+  if (!salt || !keyHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const stored = Buffer.from(keyHex, "hex");
+    return derived.length === stored.length && crypto.timingSafeEqual(derived, stored);
   } catch {
     return false;
   }
 }
 
-export function createParentSessionToken(): string {
-  const issuedAt = Date.now().toString();
-  return signToken(`parent:${issuedAt}`);
+export interface AccountSessionPayload {
+  userId: string;
+  email: string;
+  name: string;
+  iat: number;
+}
+
+export interface PinSessionPayload {
+  userId: string;
+  iat: number;
+}
+
+export function createAccountSessionToken(user: {
+  id: string;
+  email: string;
+  name: string;
+}): string {
+  return signPayload({
+    userId: user.id,
+    email: user.email,
+    name: user.name,
+    iat: Date.now(),
+  });
+}
+
+export function createPinSessionToken(userId: string): string {
+  return signPayload({
+    userId,
+    iat: Date.now(),
+  });
+}
+
+export function getLoggedInAccount(
+  req: NextRequest
+): AccountSessionPayload | null {
+  const token = req.cookies.get(ACCOUNT_COOKIE_NAME)?.value;
+  const payload = verifySignedPayload<AccountSessionPayload>(token);
+  if (!payload?.userId) return null;
+  return payload;
+}
+
+export function isPinUnlockedForUser(
+  req: NextRequest,
+  userId: string
+): boolean {
+  const token = req.cookies.get(PIN_COOKIE_NAME)?.value;
+  const payload = verifySignedPayload<PinSessionPayload>(token);
+  return payload?.userId === userId;
+}
+
+/**
+ * Requires a logged-in Parent account AND an unlocked Parent PIN session.
+ * Returns the ParentUser record, or null if not logged in / PIN locked.
+ */
+export async function requireAuthenticatedParent(req: NextRequest) {
+  const account = getLoggedInAccount(req);
+  if (!account) return { status: "UNAUTHENTICATED" as const, user: null };
+
+  const user = await prisma.parentUser.findUnique({
+    where: { id: account.userId },
+  });
+  if (!user) return { status: "UNAUTHENTICATED" as const, user: null };
+
+  if (!isPinUnlockedForUser(req, user.id)) {
+    return { status: "PIN_LOCKED" as const, user };
+  }
+
+  return { status: "AUTHORIZED" as const, user };
 }
 
 let seedInitPromise: Promise<void> | null = null;
 
-/**
- * Automatically seeds a fresh production database ONLY when settings row does not exist yet.
- * Zero extra DB queries once initialized!
- */
-export async function ensureDatabaseSeeded() {
-  if (seedInitPromise) return seedInitPromise;
-  seedInitPromise = runChildlySeed(prisma, false).finally(() => {
-    seedInitPromise = null;
+export async function ensurePublicDefaultSeeded() {
+  const existing = await prisma.weeklySchedule.count({
+    where: { parentId: null },
   });
+  if (existing > 0) return;
+
+  if (!seedInitPromise) {
+    seedInitPromise = runChildlySeed(prisma, false).finally(() => {
+      seedInitPromise = null;
+    });
+  }
   return seedInitPromise;
 }
 
-export async function getParentSettings() {
-  let settings = await prisma.parentSettings.findUnique({ where: { id: 1 } });
-  if (!settings) {
-    await ensureDatabaseSeeded();
-    settings = await prisma.parentSettings.findUnique({ where: { id: 1 } });
-  }
-  if (!settings) {
-    settings = await prisma.parentSettings.create({
-      data: {
-        id: 1,
-        pinCode: "1234",
-        dailyClipLimit: 0,
-        liveDiscoveryEnabled: true,
-      },
-    });
-  }
-  return settings;
-}
-
-/**
- * Reads per-device Test-Day Simulator override from query param or browser cookie.
- * Never persisted globally in the DB, so changing day on one device never affects others.
- */
 export function getDeviceTestDay(req: NextRequest): DayOfWeek | null {
   const param = req.nextUrl.searchParams.get("testDay")?.toUpperCase();
   if (param && DAYS_OF_WEEK.includes(param as DayOfWeek)) {
@@ -88,22 +158,4 @@ export function getDeviceTestDay(req: NextRequest): DayOfWeek | null {
     return cookieVal as DayOfWeek;
   }
   return null;
-}
-
-export async function isParentAuthorized(req?: NextRequest): Promise<boolean> {
-  if (req) {
-    const cookieVal = req.cookies.get(PARENT_COOKIE_NAME)?.value;
-    if (verifyToken(cookieVal)) return true;
-
-    const headerPin = req.headers.get("x-parent-pin");
-    if (headerPin) {
-      const settings = await getParentSettings();
-      if (headerPin === settings.pinCode) return true;
-    }
-    return false;
-  }
-
-  const cookieStore = await cookies();
-  const cookieVal = cookieStore.get(PARENT_COOKIE_NAME)?.value;
-  return verifyToken(cookieVal);
 }

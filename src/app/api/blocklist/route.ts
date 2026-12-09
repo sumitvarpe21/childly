@@ -1,23 +1,34 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isParentAuthorized } from "@/lib/auth";
+import { requireAuthenticatedParent } from "@/lib/auth";
 import { BLOCKLIST_RULE_TYPES } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 import { normalizeBlocklistValue } from "@/lib/video-url";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
   const rules = await prisma.blocklistRule.findMany({
+    where: { parentId: auth.user.id },
     orderBy: { createdAt: "desc" },
   });
   return NextResponse.json({ rules });
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
   try {
@@ -47,6 +58,7 @@ export async function POST(req: NextRequest) {
     const value = normalizeBlocklistValue(ruleType, rawValue);
     const created = await prisma.blocklistRule.create({
       data: {
+        parentId: auth.user.id,
         ruleType,
         value,
         reason,

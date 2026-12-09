@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   getDeviceTestDay,
-  getParentSettings,
-  isParentAuthorized,
+  getLoggedInAccount,
+  requireAuthenticatedParent,
 } from "@/lib/auth";
 import { getDayOfWeekFromDate } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
@@ -10,12 +10,22 @@ import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const settings = await getParentSettings();
+  const account = getLoggedInAccount(req);
   const liveDay = getDayOfWeekFromDate();
   const deviceTestDay = getDeviceTestDay(req);
+
+  let liveDiscoveryEnabled = true;
+  if (account) {
+    const user = await prisma.parentUser.findUnique({
+      where: { id: account.userId },
+      select: { liveDiscoveryEnabled: true },
+    });
+    if (user) liveDiscoveryEnabled = user.liveDiscoveryEnabled;
+  }
+
   return NextResponse.json({
-    dailyClipLimit: settings.dailyClipLimit,
-    liveDiscoveryEnabled: settings.liveDiscoveryEnabled,
+    dailyClipLimit: 0,
+    liveDiscoveryEnabled,
     testDayOverride: deviceTestDay,
     effectiveDay: deviceTestDay ?? liveDay,
     liveDay,
@@ -23,28 +33,20 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login and PIN required." },
+      { status: 401 }
+    );
   }
 
   try {
     const body = await req.json();
     const updates: {
-      dailyClipLimit?: number;
       liveDiscoveryEnabled?: boolean;
       pinCode?: string;
     } = {};
-
-    if (body.dailyClipLimit !== undefined) {
-      const limit = Number(body.dailyClipLimit);
-      if (!Number.isInteger(limit) || limit < 0 || limit > 500) {
-        return NextResponse.json(
-          { error: "Daily clip limit must be 0 (unlimited) or up to 500." },
-          { status: 400 }
-        );
-      }
-      updates.dailyClipLimit = limit;
-    }
 
     if (body.liveDiscoveryEnabled !== undefined) {
       updates.liveDiscoveryEnabled = Boolean(body.liveDiscoveryEnabled);
@@ -61,15 +63,15 @@ export async function PUT(req: NextRequest) {
       updates.pinCode = newPin;
     }
 
-    const updated = await prisma.parentSettings.update({
-      where: { id: 1 },
+    const updated = await prisma.parentUser.update({
+      where: { id: auth.user.id },
       data: updates,
     });
 
     const liveDay = getDayOfWeekFromDate();
     const deviceTestDay = getDeviceTestDay(req);
     return NextResponse.json({
-      dailyClipLimit: updated.dailyClipLimit,
+      dailyClipLimit: 0,
       liveDiscoveryEnabled: updated.liveDiscoveryEnabled,
       testDayOverride: deviceTestDay,
       effectiveDay: deviceTestDay ?? liveDay,

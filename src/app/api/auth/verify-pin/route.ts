@@ -1,17 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  createParentSessionToken,
-  getParentSettings,
-  isParentAuthorized,
-  PARENT_COOKIE_NAME,
+  createPinSessionToken,
+  getLoggedInAccount,
+  isPinUnlockedForUser,
+  PIN_COOKIE_NAME,
 } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const authorized = await isParentAuthorized(req);
-  return NextResponse.json({ authorized });
+  const account = getLoggedInAccount(req);
+  if (!account) {
+    return NextResponse.json({
+      authenticated: false,
+      pinUnlocked: false,
+      user: null,
+    });
+  }
+
+  const user = await prisma.parentUser.findUnique({
+    where: { id: account.userId },
+    select: { id: true, name: true, email: true },
+  });
+
+  if (!user) {
+    return NextResponse.json({
+      authenticated: false,
+      pinUnlocked: false,
+      user: null,
+    });
+  }
+
+  return NextResponse.json({
+    authenticated: true,
+    pinUnlocked: isPinUnlockedForUser(req, user.id),
+    user,
+  });
 }
 
 export async function POST(req: NextRequest) {
+  const account = getLoggedInAccount(req);
+  if (!account) {
+    return NextResponse.json(
+      { error: "Please log in to your Parent account first." },
+      { status: 401 }
+    );
+  }
+
   try {
     const body = await req.json();
     const pin = String(body?.pin ?? "").trim();
@@ -23,21 +59,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const settings = await getParentSettings();
-    if (pin !== settings.pinCode) {
+    const user = await prisma.parentUser.findUnique({
+      where: { id: account.userId },
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Account not found. Please log in again." },
+        { status: 401 }
+      );
+    }
+
+    if (pin !== user.pinCode) {
       return NextResponse.json(
         { error: "Incorrect Parent PIN." },
         { status: 401 }
       );
     }
 
-    const token = createParentSessionToken();
-    const res = NextResponse.json({ authorized: true });
-    res.cookies.set(PARENT_COOKIE_NAME, token, {
+    const pinToken = createPinSessionToken(user.id);
+    const res = NextResponse.json({
+      authenticated: true,
+      pinUnlocked: true,
+    });
+    res.cookies.set(PIN_COOKIE_NAME, pinToken, {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 8, // 8 hours
+      maxAge: 60 * 60 * 8,
     });
     return res;
   } catch {

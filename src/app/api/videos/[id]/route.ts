@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isParentAuthorized } from "@/lib/auth";
+import { requireAuthenticatedParent } from "@/lib/auth";
 import { APPROVAL_STATUSES, LANGUAGES } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 
@@ -7,11 +7,21 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
   const { id } = await context.params;
+  const existing = await prisma.video.findFirst({
+    where: { id, parentId: auth.user.id },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "Video not found." }, { status: 404 });
+  }
 
   try {
     const body = await req.json();
@@ -30,9 +40,7 @@ export async function PATCH(
       data.approvalStatus = status;
     }
 
-    if (body.theme !== undefined) {
-      data.theme = String(body.theme).trim();
-    }
+    if (body.theme !== undefined) data.theme = String(body.theme).trim();
 
     if (body.language !== undefined) {
       const lang = String(body.language).trim().toUpperCase();
@@ -50,15 +58,15 @@ export async function PATCH(
       data.ageGroup = String(body.ageGroup).trim();
 
     const updated = await prisma.video.update({
-      where: { id },
+      where: { id: existing.id },
       data,
     });
 
     return NextResponse.json({ video: updated });
   } catch {
     return NextResponse.json(
-      { error: "Video not found or update failed." },
-      { status: 404 }
+      { error: "Update failed." },
+      { status: 400 }
     );
   }
 }
@@ -67,15 +75,22 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Parent login required." },
+      { status: 401 }
+    );
   }
 
   const { id } = await context.params;
-  try {
-    await prisma.video.delete({ where: { id } });
-    return NextResponse.json({ deleted: true });
-  } catch {
+  const existing = await prisma.video.findFirst({
+    where: { id, parentId: auth.user.id },
+  });
+  if (!existing) {
     return NextResponse.json({ error: "Video not found." }, { status: 404 });
   }
+
+  await prisma.video.delete({ where: { id: existing.id } });
+  return NextResponse.json({ deleted: true });
 }

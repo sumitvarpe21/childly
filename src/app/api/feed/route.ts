@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDeviceTestDay, getParentSettings } from "@/lib/auth";
+import {
+  ensurePublicDefaultSeeded,
+  getDeviceTestDay,
+  getLoggedInAccount,
+} from "@/lib/auth";
 import {
   DAYS_OF_WEEK,
   getDayOfWeekFromDate,
@@ -22,9 +26,25 @@ function shuffleArray<T>(items: T[]): T[] {
 }
 
 export async function GET(req: NextRequest) {
-  const settings = await getParentSettings();
+  const account = getLoggedInAccount(req);
+  let activeParentId: string | null = null;
+  let liveDiscoveryEnabled = true;
 
-  // Optional client local day fallback only when Parent has NOT set a testDayOverride
+  if (account) {
+    const user = await prisma.parentUser.findUnique({
+      where: { id: account.userId },
+      select: { id: true, liveDiscoveryEnabled: true },
+    });
+    if (user) {
+      activeParentId = user.id;
+      liveDiscoveryEnabled = user.liveDiscoveryEnabled;
+    }
+  }
+
+  if (!activeParentId) {
+    await ensurePublicDefaultSeeded();
+  }
+
   const clientDayParam = req.nextUrl.searchParams.get("clientDay")?.toUpperCase();
   const validClientDay =
     clientDayParam &&
@@ -46,11 +66,18 @@ export async function GET(req: NextRequest) {
   const watchDate = getLocalDateKey();
 
   const [schedule, allVideos, blockRules, todayLogs] = await Promise.all([
-    prisma.weeklySchedule.findUnique({ where: { dayOfWeek: effectiveDay } }),
-    prisma.video.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.blocklistRule.findMany({ where: { isActive: true } }),
+    prisma.weeklySchedule.findFirst({
+      where: { parentId: activeParentId, dayOfWeek: effectiveDay },
+    }),
+    prisma.video.findMany({
+      where: { parentId: activeParentId },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.blocklistRule.findMany({
+      where: { parentId: activeParentId, isActive: true },
+    }),
     prisma.watchLog.findMany({
-      where: { watchDate },
+      where: { parentId: activeParentId, watchDate },
       orderBy: { watchedAt: "desc" },
     }),
   ]);
@@ -73,12 +100,16 @@ export async function GET(req: NextRequest) {
 
   const unwatchedCatalog = shuffleArray(
     freshCatalog.filter(
-      (v) => !watchedExternalToday.has(v.id) && !watchedExternalToday.has(v.externalId)
+      (v) =>
+        !watchedExternalToday.has(v.id) &&
+        !watchedExternalToday.has(v.externalId)
     )
   );
   const seenCatalog = shuffleArray(
     freshCatalog.filter(
-      (v) => watchedExternalToday.has(v.id) || watchedExternalToday.has(v.externalId)
+      (v) =>
+        watchedExternalToday.has(v.id) ||
+        watchedExternalToday.has(v.externalId)
     )
   );
 
@@ -97,7 +128,6 @@ export async function GET(req: NextRequest) {
     isLiveDiscovered: false,
   }));
 
-  // Real-time live Shorts discovery filtered by today's schedule & blocklist rules
   let liveItems: Array<{
     id: string;
     platform: "YOUTUBE" | "INSTAGRAM";
@@ -114,13 +144,12 @@ export async function GET(req: NextRequest) {
   }> = [];
   let liveSafetyFiltered = 0;
 
-  if (settings.liveDiscoveryEnabled && schedule) {
+  if (liveDiscoveryEnabled && schedule) {
     const disallowedExternalIds = new Set(
       allVideos
         .filter((v) => v.approvalStatus !== "APPROVED")
         .map((v) => v.externalId)
     );
-    // Avoid duplicating items already in catalogItems
     for (const c of catalogItems) {
       disallowedExternalIds.add(c.externalId);
     }
@@ -139,13 +168,13 @@ export async function GET(req: NextRequest) {
     liveSafetyFiltered = discovered.safetyFilteredCount;
   }
 
-  // Interleave curated + live filtered Shorts for an unlimited, fresh stream
   const combined = [...catalogItems, ...shuffleArray(liveItems)];
 
   return NextResponse.json({
     effectiveDay,
     isTestDayOverride: Boolean(deviceTestDay),
-    liveDiscoveryEnabled: settings.liveDiscoveryEnabled,
+    isParentLoggedIn: Boolean(activeParentId),
+    liveDiscoveryEnabled,
     watchDate,
     schedule: schedule
       ? {

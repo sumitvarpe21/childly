@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isParentAuthorized } from "@/lib/auth";
+import { requireAuthenticatedParent } from "@/lib/auth";
 import { DAYS_OF_WEEK, parseJsonStringArray } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
 
@@ -7,8 +7,12 @@ export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ day: string }> }
 ) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      { error: "Please log in to edit the weekly schedule." },
+      { status: 401 }
+    );
   }
 
   const { day: rawDay } = await context.params;
@@ -23,50 +27,52 @@ export async function PUT(
       ? body.themes.map((t: unknown) => String(t).trim()).filter(Boolean)
       : [];
     const allowedLanguages = Array.isArray(body.allowedLanguages)
-      ? body.allowedLanguages.map((l: unknown) => String(l).trim().toUpperCase()).filter(Boolean)
+      ? body.allowedLanguages
+          .map((l: unknown) => String(l).trim().toUpperCase())
+          .filter(Boolean)
       : [];
     const allowedPlatforms = Array.isArray(body.allowedPlatforms)
-      ? body.allowedPlatforms.map((p: unknown) => String(p).trim().toUpperCase()).filter(Boolean)
+      ? body.allowedPlatforms
+          .map((p: unknown) => String(p).trim().toUpperCase())
+          .filter(Boolean)
       : [];
 
     const dailyClipLimitOverride =
-      body.dailyClipLimitOverride === null || body.dailyClipLimitOverride === ""
+      body.dailyClipLimitOverride === null ||
+      body.dailyClipLimitOverride === undefined ||
+      body.dailyClipLimitOverride === ""
         ? null
         : Number(body.dailyClipLimitOverride);
-
-    if (
-      dailyClipLimitOverride !== null &&
-      (!Number.isInteger(dailyClipLimitOverride) ||
-        dailyClipLimitOverride < 1 ||
-        dailyClipLimitOverride > 50)
-    ) {
-      return NextResponse.json(
-        { error: "Day clip limit override must be between 1 and 50." },
-        { status: 400 }
-      );
-    }
 
     const description =
       body.description !== undefined ? String(body.description).trim() : undefined;
 
-    const updated = await prisma.weeklySchedule.upsert({
-      where: { dayOfWeek: day },
-      update: {
-        themes: JSON.stringify(themes),
-        allowedLanguages: JSON.stringify(allowedLanguages),
-        allowedPlatforms: JSON.stringify(allowedPlatforms),
-        dailyClipLimitOverride,
-        ...(description !== undefined ? { description } : {}),
-      },
-      create: {
-        dayOfWeek: day,
-        themes: JSON.stringify(themes),
-        allowedLanguages: JSON.stringify(allowedLanguages),
-        allowedPlatforms: JSON.stringify(allowedPlatforms),
-        dailyClipLimitOverride,
-        description: description ?? "",
-      },
+    const existing = await prisma.weeklySchedule.findFirst({
+      where: { parentId: auth.user.id, dayOfWeek: day },
     });
+
+    const updated = existing
+      ? await prisma.weeklySchedule.update({
+          where: { id: existing.id },
+          data: {
+            themes: JSON.stringify(themes),
+            allowedLanguages: JSON.stringify(allowedLanguages),
+            allowedPlatforms: JSON.stringify(allowedPlatforms),
+            dailyClipLimitOverride,
+            ...(description !== undefined ? { description } : {}),
+          },
+        })
+      : await prisma.weeklySchedule.create({
+          data: {
+            parentId: auth.user.id,
+            dayOfWeek: day,
+            themes: JSON.stringify(themes),
+            allowedLanguages: JSON.stringify(allowedLanguages),
+            allowedPlatforms: JSON.stringify(allowedPlatforms),
+            dailyClipLimitOverride,
+            description: description ?? "",
+          },
+        });
 
     return NextResponse.json({
       schedule: {

@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  getDeviceTestDay,
-  getParentSettings,
-  isParentAuthorized,
-} from "@/lib/auth";
+import { getDeviceTestDay, requireAuthenticatedParent } from "@/lib/auth";
 import {
   DAYS_OF_WEEK,
   getDayOfWeekFromDate,
@@ -15,27 +11,39 @@ import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Single round-trip bootstrap endpoint for ParentDashboardView.
- * Replaces 5 separate parallel API requests with 1 fast query batch.
- */
 export async function GET(req: NextRequest) {
-  if (!(await isParentAuthorized(req))) {
-    return NextResponse.json({ error: "Parent PIN required." }, { status: 401 });
+  const auth = await requireAuthenticatedParent(req);
+  if (auth.status !== "AUTHORIZED" || !auth.user) {
+    return NextResponse.json(
+      {
+        error:
+          auth.status === "PIN_LOCKED"
+            ? "Parent PIN required."
+            : "Please log in to your Parent account.",
+        code: auth.status,
+      },
+      { status: 401 }
+    );
   }
 
+  const user = auth.user;
   const liveDay = getDayOfWeekFromDate();
   const deviceTestDay = getDeviceTestDay(req);
   const effectiveDay = deviceTestDay ?? liveDay;
   const watchDate = getLocalDateKey();
 
-  const [settings, scheduleRows, videos, rules, todayLogs] = await Promise.all([
-    getParentSettings(),
-    prisma.weeklySchedule.findMany(),
-    prisma.video.findMany({ orderBy: { createdAt: "desc" } }),
-    prisma.blocklistRule.findMany({ orderBy: { createdAt: "desc" } }),
+  const [scheduleRows, videos, rules, todayLogs] = await Promise.all([
+    prisma.weeklySchedule.findMany({ where: { parentId: user.id } }),
+    prisma.video.findMany({
+      where: { parentId: user.id },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.blocklistRule.findMany({
+      where: { parentId: user.id },
+      orderBy: { createdAt: "desc" },
+    }),
     prisma.watchLog.findMany({
-      where: { watchDate },
+      where: { parentId: user.id, watchDate },
       include: { video: true },
       orderBy: { watchedAt: "desc" },
     }),
@@ -100,9 +108,10 @@ export async function GET(req: NextRequest) {
   }));
 
   return NextResponse.json({
+    user: { id: user.id, name: user.name, email: user.email },
     settings: {
-      dailyClipLimit: settings.dailyClipLimit,
-      liveDiscoveryEnabled: settings.liveDiscoveryEnabled,
+      dailyClipLimit: 0,
+      liveDiscoveryEnabled: user.liveDiscoveryEnabled,
       testDayOverride: deviceTestDay,
       effectiveDay,
       liveDay,
