@@ -290,8 +290,9 @@ export function extractPrimaryTopicKey(title: string): string {
 
 export function diversifyFeedOrder<
   T extends { externalId: string; title: string; theme?: string }
->(items: T[], maxPerTopic = 2): T[] {
+>(items: T[], maxPerTopic = 6): T[] {
   const topicBuckets = new Map<string, T[]>();
+  const overflow: T[] = [];
   for (const item of items) {
     const isGenericFallback =
       !item.title ||
@@ -303,6 +304,8 @@ export function diversifyFeedOrder<
     if (list.length < maxPerTopic) {
       list.push(item);
       topicBuckets.set(key, list);
+    } else {
+      overflow.push(item);
     }
   }
 
@@ -321,7 +324,7 @@ export function diversifyFeedOrder<
       }
     }
   }
-  return result;
+  return [...result, ...overflow];
 }
 
 // Per-Lambda memory cache + single-flight lock + shared Supabase LiveDiscoveryPool cache

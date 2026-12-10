@@ -189,8 +189,7 @@ export async function buildKidsFeedData(params: {
           !watchedExternalToday.has(v.id) &&
           !watchedExternalToday.has(v.externalId)
       )
-    ),
-    2
+    )
   );
   const seenCatalog = diversifyFeedOrder(
     shuffleArray(
@@ -199,8 +198,7 @@ export async function buildKidsFeedData(params: {
           watchedExternalToday.has(v.id) ||
           watchedExternalToday.has(v.externalId)
       )
-    ),
-    2
+    )
   );
 
   const catalogItems: FeedVideoItem[] = [...unwatchedCatalog, ...seenCatalog].map(
@@ -252,10 +250,10 @@ export async function buildKidsFeedData(params: {
     liveSafetyFiltered = discovered.safetyFilteredCount;
   }
 
-  const interleaved = diversifyFeedOrder(
-    [...catalogItems, ...shuffleArray(liveItems)],
-    2
-  );
+  const interleaved = diversifyFeedOrder([
+    ...catalogItems,
+    ...shuffleArray(liveItems),
+  ]);
 
   return {
     effectiveDay,

@@ -162,9 +162,10 @@ test("diversifyFeedOrder caps repeated topics and avoids consecutive duplicates"
     { externalId: "7", title: "Akbar Birbal Wisdom Story" },
   ];
   const diversified = diversifyFeedOrder(items, 2);
-  const vivekCount = diversified.filter((i) =>
-    i.title.toLowerCase().includes("vivekananda")
-  ).length;
-  assert.equal(vivekCount, 2);
-  assert.equal(diversified.length, 5);
+  // First 5 items come from round-robin buckets (max 2 vivekananda before overflow)
+  const firstFiveVivek = diversified
+    .slice(0, 5)
+    .filter((i) => i.title.toLowerCase().includes("vivekananda")).length;
+  assert.equal(firstFiveVivek, 2);
+  assert.equal(diversified.length, 7);
 });
