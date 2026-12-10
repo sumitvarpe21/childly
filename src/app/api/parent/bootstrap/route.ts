@@ -32,6 +32,13 @@ export async function GET(req: NextRequest) {
   const effectiveDay = deviceTestDay ?? liveDay;
   const watchDate = getLocalDateKey();
 
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  prisma.watchLog
+    .deleteMany({
+      where: { parentId: user.id, watchedAt: { lt: thirtyDaysAgo } },
+    })
+    .catch(() => {});
+
   const [scheduleRows, videos, rules, todayLogs] = await Promise.all([
     prisma.weeklySchedule.findMany({ where: { parentId: user.id } }),
     prisma.video.findMany({

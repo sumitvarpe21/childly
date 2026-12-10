@@ -3,6 +3,7 @@ import {
   evaluateVideoEligibility,
   ScheduleFilterConfig,
 } from "./filter-engine";
+import { prisma } from "./prisma";
 
 export interface LiveShortItem {
   id: string;
@@ -323,13 +324,17 @@ export function diversifyFeedOrder<
   return result;
 }
 
+// Per-Lambda memory cache + single-flight lock + shared Supabase LiveDiscoveryPool cache
 interface CachedPoolEntry {
   fetchedAt: number;
   items: LiveShortItem[];
 }
 
-const queryCache = new Map<string, CachedPoolEntry>();
-const CACHE_TTL_MS = 10 * 60 * 1000;
+const memPoolCache = new Map<string, CachedPoolEntry>();
+const inFlightRefreshes = new Map<string, Promise<LiveShortItem[]>>();
+const MEM_TTL_MS = 5 * 60 * 1000;
+const DB_POOL_TTL_MS = 30 * 60 * 1000;
+const MAX_POOL_ITEMS = 90;
 
 function extractRunsText(field: unknown): string {
   if (!field || typeof field !== "object") return "";
@@ -338,7 +343,9 @@ function extractRunsText(field: unknown): string {
   if (Array.isArray(obj.runs)) {
     return obj.runs
       .map((r) =>
-        r && typeof r === "object" && typeof (r as Record<string, unknown>).text === "string"
+        r &&
+        typeof r === "object" &&
+        typeof (r as Record<string, unknown>).text === "string"
           ? String((r as Record<string, unknown>).text)
           : ""
       )
@@ -486,12 +493,6 @@ async function fetchLiveShortsForQuery(
   theme: string,
   language: string
 ): Promise<LiveShortItem[]> {
-  const cacheKey = `${theme}::${language}::${query}::${sp}`;
-  const cached = queryCache.get(cacheKey);
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-    return cached.items;
-  }
-
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3200);
@@ -512,17 +513,119 @@ async function fetchLiveShortsForQuery(
     if (!res.ok) return [];
 
     const html = await res.text();
-    const validItems = extractShortsFromHtml(html, theme, language).slice(
-      0,
-      20
-    );
-    if (validItems.length > 0) {
-      queryCache.set(cacheKey, { fetchedAt: Date.now(), items: validItems });
-    }
-    return validItems;
+    return extractShortsFromHtml(html, theme, language).slice(0, 20);
   } catch {
     return [];
   }
+}
+
+async function getSharedPoolForTheme(
+  themes: string[],
+  allowedLanguages: string[],
+  forceExpand: boolean
+): Promise<LiveShortItem[]> {
+  const poolKey = `${[...themes].sort().join("|")}::${[...allowedLanguages].sort().join("|")}`;
+
+  // 1. Check fast per-Lambda memory cache
+  if (!forceExpand) {
+    const mem = memPoolCache.get(poolKey);
+    if (mem && Date.now() - mem.fetchedAt < MEM_TTL_MS && mem.items.length > 0) {
+      return mem.items;
+    }
+  }
+
+  // 2. Check shared Supabase LiveDiscoveryPool across all Vercel instances
+  let existingPoolItems: LiveShortItem[] = [];
+  try {
+    const dbRow = await prisma.liveDiscoveryPool.findUnique({
+      where: { cacheKey: poolKey },
+    });
+    if (dbRow) {
+      const parsed = JSON.parse(dbRow.itemsJson) as LiveShortItem[];
+      if (Array.isArray(parsed)) existingPoolItems = parsed;
+
+      const isFresh = Date.now() - dbRow.updatedAt.getTime() < DB_POOL_TTL_MS;
+      if (!forceExpand && isFresh && existingPoolItems.length >= 16) {
+        memPoolCache.set(poolKey, {
+          fetchedAt: Date.now(),
+          items: existingPoolItems,
+        });
+        return existingPoolItems;
+      }
+    }
+  } catch {
+    // Non-fatal: continue with live fetch
+  }
+
+  // 3. Single-flight deduplication so concurrent users share 1 YouTube fetch instead of N
+  const inflight = inFlightRefreshes.get(poolKey);
+  if (inflight) {
+    return inflight;
+  }
+
+  const refreshPromise = (async () => {
+    const allQueryJobs: Array<{
+      query: string;
+      sp: string;
+      theme: string;
+      language: string;
+    }> = [];
+
+    for (const theme of themes) {
+      const langMap = THEME_QUERIES[theme] ?? {
+        ENGLISH: [`${theme} kids #shorts`],
+      };
+      for (const lang of allowedLanguages) {
+        const list = langMap[lang] ?? [];
+        for (const q of list) {
+          for (const sp of SORT_MODES) {
+            allQueryJobs.push({ query: q, sp, theme, language: lang });
+          }
+        }
+      }
+    }
+
+    const picked = allQueryJobs.sort(() => Math.random() - 0.5).slice(0, 4);
+    const batches = await Promise.all(
+      picked.map((j) =>
+        fetchLiveShortsForQuery(j.query, j.sp, j.theme, j.language)
+      )
+    );
+
+    const mergedMap = new Map<string, LiveShortItem>();
+    for (const item of batches.flat()) {
+      mergedMap.set(item.externalId, item);
+    }
+    for (const prevItem of existingPoolItems) {
+      if (!mergedMap.has(prevItem.externalId)) {
+        mergedMap.set(prevItem.externalId, prevItem);
+      }
+    }
+
+    const mergedList = Array.from(mergedMap.values()).slice(0, MAX_POOL_ITEMS);
+
+    if (mergedList.length > 0) {
+      memPoolCache.set(poolKey, {
+        fetchedAt: Date.now(),
+        items: mergedList,
+      });
+      // Save back into shared Supabase cache asynchronously
+      prisma.liveDiscoveryPool
+        .upsert({
+          where: { cacheKey: poolKey },
+          update: { itemsJson: JSON.stringify(mergedList) },
+          create: { cacheKey: poolKey, itemsJson: JSON.stringify(mergedList) },
+        })
+        .catch(() => {});
+    }
+
+    return mergedList;
+  })().finally(() => {
+    inFlightRefreshes.delete(poolKey);
+  });
+
+  inFlightRefreshes.set(poolKey, refreshPromise);
+  return refreshPromise;
 }
 
 export async function discoverFilteredLiveShorts(params: {
@@ -557,38 +660,6 @@ export async function discoverFilteredLiveShorts(params: {
       ? allowedLanguages
       : ["ENGLISH", "MARATHI", "HINDI"];
 
-  // Build deep pool across queries + sort modes (Relevance, View Count, Upload Date)
-  const allQueryJobs: Array<{
-    query: string;
-    sp: string;
-    theme: string;
-    language: string;
-  }> = [];
-
-  for (const theme of targetThemes) {
-    const langMap = THEME_QUERIES[theme] ?? {
-      ENGLISH: [`${theme} kids #shorts`],
-    };
-    for (const lang of targetLangs) {
-      const list = langMap[lang] ?? [];
-      for (const q of list) {
-        for (const sp of SORT_MODES) {
-          allQueryJobs.push({ query: q, sp, theme, language: lang });
-        }
-      }
-    }
-  }
-
-  // Prefer uncached queries when user has already excluded many IDs so pagination brings fresh Shorts!
-  const uncachedFirst = [
-    ...allQueryJobs
-      .filter((j) => !queryCache.has(`${j.theme}::${j.language}::${j.query}::${j.sp}`))
-      .sort(() => Math.random() - 0.5),
-    ...allQueryJobs
-      .filter((j) => queryCache.has(`${j.theme}::${j.language}::${j.query}::${j.sp}`))
-      .sort(() => Math.random() - 0.5),
-  ];
-
   const combinedRules: ActiveBlockRule[] = [
     ...blockRules,
     ...DEFAULT_SAFETY_BLOCK_KEYWORDS.map((kw, idx) => ({
@@ -600,29 +671,17 @@ export async function discoverFilteredLiveShorts(params: {
     })),
   ];
 
-  const seen = new Set<string>();
-  const collected: LiveShortItem[] = [];
-  let safetyFilteredCount = 0;
+  const filterCandidates = (pool: LiveShortItem[]) => {
+    const filtered: LiveShortItem[] = [];
+    let blockedCount = 0;
 
-  // Run up to 3 waves of 3 concurrent queries (max 9 queries) until we have enough unseen Shorts
-  for (let offset = 0; offset < Math.min(uncachedFirst.length, 9); offset += 3) {
-    const wave = uncachedFirst.slice(offset, offset + 3);
-    const batches = await Promise.all(
-      wave.map((j) =>
-        fetchLiveShortsForQuery(j.query, j.sp, j.theme, j.language)
-      )
-    );
-
-    for (const item of batches.flat()) {
-      if (seen.has(item.externalId)) continue;
-      seen.add(item.externalId);
-
+    for (const item of pool) {
       if (
         disallowedExternalIds.has(item.externalId) ||
         excludeIds.has(item.id) ||
         excludeIds.has(item.externalId)
       ) {
-        safetyFilteredCount++;
+        blockedCount++;
         continue;
       }
 
@@ -637,16 +696,26 @@ export async function discoverFilteredLiveShorts(params: {
       );
 
       if (!evalRes.eligible) {
-        safetyFilteredCount++;
+        blockedCount++;
         continue;
       }
 
-      collected.push(item);
+      filtered.push(item);
     }
 
-    if (collected.length >= limit) break;
+    return { filtered, blockedCount };
+  };
+
+  // First try shared cached pool (0 YouTube calls!)
+  let pool = await getSharedPoolForTheme(targetThemes, targetLangs, false);
+  let { filtered, blockedCount } = filterCandidates(pool);
+
+  // Only hit YouTube again if user has already watched almost all items in the shared pool
+  if (filtered.length < 6) {
+    pool = await getSharedPoolForTheme(targetThemes, targetLangs, true);
+    ({ filtered, blockedCount } = filterCandidates(pool));
   }
 
-  const diversified = diversifyFeedOrder(collected, 2).slice(0, limit);
-  return { items: diversified, safetyFilteredCount };
+  const diversified = diversifyFeedOrder(filtered, 2).slice(0, limit);
+  return { items: diversified, safetyFilteredCount: blockedCount };
 }

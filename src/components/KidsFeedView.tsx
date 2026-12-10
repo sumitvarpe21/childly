@@ -334,19 +334,21 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
     markSeen(currentVideo.externalId);
 
-    fetch("/api/watch-logs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        videoId: currentVideo.id,
-        externalId: currentVideo.externalId,
-        platform: currentVideo.platform,
-        title: currentVideo.title,
-        creatorName: currentVideo.creatorName,
-        sourceUrl: currentVideo.sourceUrl,
-        theme: currentVideo.theme,
-      }),
-    }).catch(() => {});
+    if (feed?.isParentLoggedIn) {
+      fetch("/api/watch-logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          videoId: currentVideo.id,
+          externalId: currentVideo.externalId,
+          platform: currentVideo.platform,
+          title: currentVideo.title,
+          creatorName: currentVideo.creatorName,
+          sourceUrl: currentVideo.sourceUrl,
+          theme: currentVideo.theme,
+        }),
+      }).catch(() => {});
+    }
 
     setFallbackActive(false);
     setIgInteractMode(false);

@@ -4,7 +4,12 @@ import {
   getLocalDateKey,
   parseJsonStringArray,
 } from "./constants";
-import { getEligibleVideosForDay } from "./filter-engine";
+import {
+  ActiveBlockRule,
+  FilterableVideo,
+  getEligibleVideosForDay,
+  ScheduleFilterConfig,
+} from "./filter-engine";
 import {
   discoverFilteredLiveShorts,
   diversifyFeedOrder,
@@ -55,6 +60,47 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
+// 60-second in-memory cache for logged-out public catalog/schedules so viral traffic makes ~0 extra DB reads
+interface PublicScopeSnapshot {
+  fetchedAt: number;
+  schedules: Array<ScheduleFilterConfig & { dayOfWeek: string }>;
+  videos: FilterableVideo[];
+  blockRules: ActiveBlockRule[];
+}
+
+let publicScopeCache: PublicScopeSnapshot | null = null;
+const PUBLIC_SCOPE_TTL_MS = 60 * 1000;
+
+async function getPublicDefaultScope(): Promise<PublicScopeSnapshot> {
+  if (
+    publicScopeCache &&
+    Date.now() - publicScopeCache.fetchedAt < PUBLIC_SCOPE_TTL_MS &&
+    publicScopeCache.schedules.length > 0
+  ) {
+    return publicScopeCache;
+  }
+
+  await ensurePublicDefaultSeeded();
+  const [schedules, videos, blockRules] = await Promise.all([
+    prisma.weeklySchedule.findMany({ where: { parentId: null } }),
+    prisma.video.findMany({
+      where: { parentId: null },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.blocklistRule.findMany({
+      where: { parentId: null, isActive: true },
+    }),
+  ]);
+
+  publicScopeCache = {
+    fetchedAt: Date.now(),
+    schedules,
+    videos,
+    blockRules,
+  };
+  return publicScopeCache;
+}
+
 export async function buildKidsFeedData(params: {
   accountUserId: string | null;
   effectiveDay: DayOfWeek;
@@ -84,37 +130,52 @@ export async function buildKidsFeedData(params: {
     }
   }
 
-  if (!activeParentId) {
-    await ensurePublicDefaultSeeded();
-  }
-
   const watchDate = getLocalDateKey();
 
-  const [schedule, allVideos, blockRules, todayLogs] = await Promise.all([
-    prisma.weeklySchedule.findFirst({
-      where: { parentId: activeParentId, dayOfWeek: effectiveDay },
-    }),
-    prisma.video.findMany({
-      where: { parentId: activeParentId },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.blocklistRule.findMany({
-      where: { parentId: activeParentId, isActive: true },
-    }),
-    prisma.watchLog.findMany({
-      where: { parentId: activeParentId, watchDate },
-      orderBy: { watchedAt: "desc" },
-    }),
-  ]);
+  let schedule: (ScheduleFilterConfig & { dayOfWeek: string }) | null = null;
+  let allVideos: FilterableVideo[] = [];
+  let blockRules: ActiveBlockRule[] = [];
+  let watchedExternalToday = new Set<string>();
+  let clipsWatchedToday = 0;
+
+  if (activeParentId) {
+    const [sch, vids, rules, todayLogs] = await Promise.all([
+      prisma.weeklySchedule.findFirst({
+        where: { parentId: activeParentId, dayOfWeek: effectiveDay },
+      }),
+      prisma.video.findMany({
+        where: { parentId: activeParentId },
+        orderBy: { createdAt: "asc" },
+      }),
+      prisma.blocklistRule.findMany({
+        where: { parentId: activeParentId, isActive: true },
+      }),
+      prisma.watchLog.findMany({
+        where: { parentId: activeParentId, watchDate },
+        orderBy: { watchedAt: "desc" },
+      }),
+    ]);
+    schedule = sch;
+    allVideos = vids;
+    blockRules = rules;
+    clipsWatchedToday = todayLogs.length;
+    watchedExternalToday = new Set(
+      todayLogs
+        .map((l) => l.externalId || l.videoId)
+        .filter((x): x is string => Boolean(x))
+    );
+  } else {
+    // Public visitors use 60s cached catalog + zero WatchLog DB queries (tracked in browser localStorage/cookie)
+    const snap = await getPublicDefaultScope();
+    schedule = snap.schedules.find((s) => s.dayOfWeek === effectiveDay) ?? null;
+    allVideos = snap.videos;
+    blockRules = snap.blockRules;
+  }
 
   const eligibleCatalog = getEligibleVideosForDay(
     allVideos,
     schedule,
     blockRules
-  );
-
-  const watchedExternalToday = new Set(
-    todayLogs.map((l) => l.externalId || l.videoId).filter(Boolean)
   );
 
   const freshCatalog = eligibleCatalog.filter(
@@ -142,22 +203,22 @@ export async function buildKidsFeedData(params: {
     2
   );
 
-  // Only return genuinely unseen items when excludeIds is active so old watched clips don't replay first
   const catalogItems: FeedVideoItem[] = [...unwatchedCatalog, ...seenCatalog].map(
     (v) => ({
-    id: v.id,
-    platform: v.platform as "YOUTUBE" | "INSTAGRAM",
-    externalId: v.externalId,
-    sourceUrl: v.sourceUrl,
-    embedUrl: v.embedUrl,
-    title: v.title,
-    creatorName: v.creatorName,
-    theme: v.theme,
-    language: v.language,
-    ageGroup: v.ageGroup,
-    durationSeconds: v.durationSeconds,
-    isLiveDiscovered: false,
-  }));
+      id: v.id,
+      platform: v.platform as "YOUTUBE" | "INSTAGRAM",
+      externalId: v.externalId,
+      sourceUrl: v.sourceUrl,
+      embedUrl: v.embedUrl,
+      title: v.title,
+      creatorName: v.creatorName,
+      theme: v.theme,
+      language: v.language,
+      ageGroup: v.ageGroup,
+      durationSeconds: v.durationSeconds,
+      isLiveDiscovered: false,
+    })
+  );
 
   let liveItems: FeedVideoItem[] = [];
   let liveSafetyFiltered = 0;
@@ -172,7 +233,6 @@ export async function buildKidsFeedData(params: {
       disallowedExternalIds.add(c.externalId);
     }
 
-    // Also skip already-watched Shorts today during live discovery so refreshes bring genuinely new clips
     const liveExclude = new Set(excludeIds);
     for (const w of watchedExternalToday) {
       if (w) liveExclude.add(w);
@@ -212,7 +272,7 @@ export async function buildKidsFeedData(params: {
           description: schedule.description ?? "",
         }
       : null,
-    clipsWatchedToday: todayLogs.length,
+    clipsWatchedToday,
     limitReached: false,
     totalCatalogCount: allVideos.length,
     filteredOutCount:

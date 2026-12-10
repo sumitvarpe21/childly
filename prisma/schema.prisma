@@ -102,3 +102,10 @@ model WatchLog {
 
   @@index([parentId, watchDate])
 }
+
+model LiveDiscoveryPool {
+  id        String   @id @default(cuid())
+  cacheKey  String   @unique // e.g. "Knowledge & General Awareness::ENGLISH"
+  itemsJson String   // JSON array of discovered LiveShortItem[]
+  updatedAt DateTime @updatedAt
+}

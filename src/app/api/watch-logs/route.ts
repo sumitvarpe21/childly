@@ -22,6 +22,14 @@ export async function GET(req: NextRequest) {
   const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
   const watchDate = getLocalDateKey();
 
+  // Prune watch logs older than 30 days in background so Supabase free 500MB stays lean
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  prisma.watchLog
+    .deleteMany({
+      where: { parentId: auth.user.id, watchedAt: { lt: thirtyDaysAgo } },
+    })
+    .catch(() => {});
+
   const [todayLogs, recentLogs] = await Promise.all([
     prisma.watchLog.findMany({
       where: { parentId: auth.user.id, watchDate },
@@ -64,6 +72,13 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    // Only write WatchLog rows to PostgreSQL when a Parent account is logged in.
+    // Anonymous visitors track seen history in browser localStorage/cookie (0 DB bloat!).
+    const account = getLoggedInAccount(req);
+    if (!account) {
+      return NextResponse.json({ logged: false, skipped: "anonymous" });
+    }
+
     const body = await req.json();
     const videoId = body.videoId ? String(body.videoId).trim() : null;
     const externalId = body.externalId ? String(body.externalId).trim() : null;
@@ -80,12 +95,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const account = getLoggedInAccount(req);
-    const activeParentId = account?.userId ?? null;
+    const activeParentId = account.userId;
     const effectiveDay = getDeviceTestDay(req) ?? getDayOfWeekFromDate();
     const watchDate = getLocalDateKey();
 
-    const [catalogVideo, schedule, blockRules, todayCount] = await Promise.all([
+    const [catalogVideo, schedule, blockRules] = await Promise.all([
       videoId && !videoId.startsWith("live-")
         ? prisma.video.findFirst({
             where: { id: videoId, parentId: activeParentId },
@@ -100,9 +114,6 @@ export async function POST(req: NextRequest) {
       }),
       prisma.blocklistRule.findMany({
         where: { parentId: activeParentId, isActive: true },
-      }),
-      prisma.watchLog.count({
-        where: { parentId: activeParentId, watchDate },
       }),
     ]);
 
@@ -139,8 +150,8 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json(
         {
+          logged: true,
           log,
-          clipsWatchedToday: todayCount + 1,
           limitReached: false,
         },
         { status: 201 }
@@ -164,8 +175,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(
       {
+        logged: true,
         log,
-        clipsWatchedToday: todayCount + 1,
         limitReached: false,
       },
       { status: 201 }
