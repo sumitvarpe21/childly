@@ -377,6 +377,14 @@ interface CachedPoolEntry {
 }
 
 const memPoolCache = new Map<string, CachedPoolEntry>();
+
+export function clearLiveDiscoveryMemoryCache(cacheKey?: string) {
+  if (cacheKey) {
+    memPoolCache.delete(cacheKey);
+  } else {
+    memPoolCache.clear();
+  }
+}
 const inFlightRefreshes = new Map<string, Promise<LiveShortItem[]>>();
 const MEM_TTL_MS = 5 * 60 * 1000;
 const DB_POOL_TTL_MS = 30 * 60 * 1000;

@@ -14,7 +14,7 @@ function getSecret(): string {
   return process.env.CHILDLY_SESSION_SECRET || "childly-local-dev-secret";
 }
 
-function signPayload(payloadObj: Record<string, unknown>): string {
+export function signPayload(payloadObj: Record<string, unknown>): string {
   const b64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString(
     "base64url"
   );
@@ -25,7 +25,7 @@ function signPayload(payloadObj: Record<string, unknown>): string {
   return `${b64}.${sig}`;
 }
 
-function verifySignedPayload<T>(token: string | undefined): T | null {
+export function verifySignedPayload<T>(token: string | undefined): T | null {
   if (!token) return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;

@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { parseVideoUrl, normalizeBlocklistValue } from "../video-url";
 import { diversifyFeedOrder, hasDisallowedScript } from "../live-shorts";
 import {
+  createAdminSessionToken,
+  verifyAdminPassword,
+  verifyAdminSessionToken,
+} from "../admin-auth";
+import {
   evaluateVideoEligibility,
   getEligibleVideosForDay,
   FilterableVideo,
@@ -196,4 +201,26 @@ test("hasDisallowedScript rejects Gujarati/non-target scripts and Devanagari for
     hasDisallowedScript("Stories from Ramayana for Kids", ["ENGLISH"]),
     false
   );
+});
+
+test("admin auth verifies configured passcode and rejects expired or tampered tokens", () => {
+  assert.equal(verifyAdminPassword("super-secret-pass", "super-secret-pass"), true);
+  assert.equal(verifyAdminPassword("wrong-pass", "super-secret-pass"), false);
+  assert.equal(verifyAdminPassword("short", "short"), false);
+
+  const prevAdminPass = process.env.CHILDLY_ADMIN_PASSWORD;
+  process.env.CHILDLY_ADMIN_PASSWORD = "childly-owner-pass-2026";
+  try {
+    const now = 1_700_000_000_000;
+    const token = createAdminSessionToken(now);
+    assert.equal(verifyAdminSessionToken(token, now + 1000), true);
+    assert.equal(verifyAdminSessionToken(token, now + 1000 * 60 * 60 * 13), false);
+    assert.equal(verifyAdminSessionToken(`${token}x`, now + 1000), false);
+  } finally {
+    if (prevAdminPass === undefined) {
+      delete process.env.CHILDLY_ADMIN_PASSWORD;
+    } else {
+      process.env.CHILDLY_ADMIN_PASSWORD = prevAdminPass;
+    }
+  }
 });
