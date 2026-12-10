@@ -72,11 +72,14 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   // Live follow-your-finger vertical drag state
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [animatingPhase, setAnimatingPhase] = useState<
-    "idle" | "exit-up" | "exit-down" | "enter-from-bottom" | "enter-from-top"
-  >("idle");
 
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  // Keyed iframe & autoplay-on-mount tracking for instant preloaded swipe transitions
+  const iframeMapRef = useRef<Map<string, HTMLIFrameElement>>(new Map());
+  const mountAutoplayRef = useRef<Map<string, number>>(new Map());
+  const activeVideoIdRef = useRef<string | null>(null);
+  const isMutedRef = useRef<boolean>(isMuted);
+  isMutedRef.current = isMuted;
+
   const stageRef = useRef<HTMLDivElement | null>(null);
   const transitionLockRef = useRef(false);
   const pointerStartRef = useRef<{ id: number; y: number; time: number } | null>(
@@ -147,6 +150,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           await loadFeed(false, true);
           return;
         } else {
+          mountAutoplayRef.current.clear();
           setVideos(freshOnly.length > 0 ? freshOnly : data.videos ?? []);
           setCurrentIndex(0);
           setFallbackActive(false);
@@ -248,6 +252,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   ]);
 
   const currentVideo = videos[currentIndex] ?? null;
+  activeVideoIdRef.current = currentVideo?.id ?? null;
 
   useEffect(() => {
     if (!currentVideo || loading) return;
@@ -257,14 +262,22 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     return () => clearTimeout(timer);
   }, [currentVideo, loading, markSeen]);
 
-  const sendYouTubeCommand = useCallback((func: string) => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    win.postMessage(
-      JSON.stringify({ event: "command", func, args: [] }),
-      "*"
-    );
-  }, []);
+  const sendCommandToVideo = useCallback(
+    (videoId: string | undefined, func: string, args: unknown[] = []) => {
+      if (!videoId) return;
+      const win = iframeMapRef.current.get(videoId)?.contentWindow;
+      if (!win) return;
+      win.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    },
+    []
+  );
+
+  const sendYouTubeCommand = useCallback(
+    (func: string, args: unknown[] = []) => {
+      sendCommandToVideo(activeVideoIdRef.current ?? undefined, func, args);
+    },
+    [sendCommandToVideo]
+  );
 
   const showTapIcon = (kind: "play" | "pause") => {
     setTapFeedback(kind);
@@ -324,10 +337,11 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     )
       return;
     transitionLockRef.current = true;
-    setAnimatingPhase("exit-up");
     setDragOffsetY(0);
 
-    await new Promise((r) => setTimeout(r, 220));
+    const outgoingId = currentVideo.id;
+    sendCommandToVideo(outgoingId, "pauseVideo");
+    sendCommandToVideo(outgoingId, "mute");
 
     markSeen(currentVideo.externalId);
 
@@ -358,23 +372,34 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         nextIdx = currentIndex + 1;
       } else {
         await loadFeed(false, true);
-        setAnimatingPhase("idle");
         transitionLockRef.current = false;
         return;
       }
     }
 
+    const nextVideo = videosRef.current[nextIdx];
+    activeVideoIdRef.current = nextVideo?.id ?? null;
     setCurrentIndex(nextIdx);
-    setAnimatingPhase("enter-from-bottom");
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setAnimatingPhase("idle");
-      });
-    });
+
+    if (nextVideo?.platform === "YOUTUBE") {
+      // Trigger play & audio right inside the user swipe gesture for instant playback
+      sendCommandToVideo(nextVideo.id, "playVideo");
+      if (!isMutedRef.current) {
+        sendCommandToVideo(nextVideo.id, "unMute");
+      }
+      setTimeout(() => {
+        if (activeVideoIdRef.current === nextVideo.id) {
+          sendCommandToVideo(nextVideo.id, "playVideo");
+          if (!isMutedRef.current) {
+            sendCommandToVideo(nextVideo.id, "unMute");
+          }
+        }
+      }, 90);
+    }
 
     setTimeout(() => {
       transitionLockRef.current = false;
-    }, 320);
+    }, 180);
   }, [
     currentVideo,
     currentIndex,
@@ -382,9 +407,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     markSeen,
     fetchMoreLiveClips,
     loadFeed,
+    sendCommandToVideo,
   ]);
 
-  const commitPrevious = useCallback(async () => {
+  const commitPrevious = useCallback(() => {
     if (
       transitionLockRef.current ||
       videosRef.current.length <= 1 ||
@@ -394,26 +420,32 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       return;
     }
     transitionLockRef.current = true;
-    setAnimatingPhase("exit-down");
     setDragOffsetY(0);
 
-    await new Promise((r) => setTimeout(r, 220));
+    const outgoingId = videosRef.current[currentIndex]?.id;
+    sendCommandToVideo(outgoingId, "pauseVideo");
+    sendCommandToVideo(outgoingId, "mute");
 
     setFallbackActive(false);
     setIgInteractMode(false);
     setIsPaused(false);
-    setCurrentIndex((prev) => Math.max(0, prev - 1));
-    setAnimatingPhase("enter-from-top");
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setAnimatingPhase("idle");
-      });
-    });
+
+    const prevIdx = Math.max(0, currentIndex - 1);
+    const prevVideo = videosRef.current[prevIdx];
+    activeVideoIdRef.current = prevVideo?.id ?? null;
+    setCurrentIndex(prevIdx);
+
+    if (prevVideo?.platform === "YOUTUBE") {
+      sendCommandToVideo(prevVideo.id, "playVideo");
+      if (!isMutedRef.current) {
+        sendCommandToVideo(prevVideo.id, "unMute");
+      }
+    }
 
     setTimeout(() => {
       transitionLockRef.current = false;
-    }, 320);
-  }, [currentIndex]);
+    }, 180);
+  }, [currentIndex, sendCommandToVideo]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -506,33 +538,24 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const themeBanner =
     feed?.schedule?.themes?.join(" • ") || "Character Building";
 
-  const embedSrc = currentVideo
-    ? currentVideo.platform === "YOUTUBE"
-      ? `https://www.youtube.com/embed/${currentVideo.externalId}?enablejsapi=1&autoplay=1&mute=1&playsinline=1&controls=0&loop=1&playlist=${currentVideo.externalId}&rel=0&modestbranding=1`
-      : currentVideo.embedUrl
-    : "";
+  // Sliding window of mounted slides [prev, current, next, next+1] for instant playback
+  const windowStart = Math.max(0, currentIndex - 1);
+  const windowEnd = Math.min(videos.length - 1, currentIndex + 2);
+  const mountedSlides =
+    !loading && currentVideo
+      ? videos
+          .slice(windowStart, windowEnd + 1)
+          .map((video, offset) => ({ video, idx: windowStart + offset }))
+      : [];
 
-  let cardTransform = `translateY(${dragOffsetY}px)`;
-  let cardTransition = isDragging
-    ? "none"
-    : "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease";
-  let cardOpacity = 1;
-
-  if (animatingPhase === "exit-up") {
-    cardTransform = "translateY(-105%)";
-    cardOpacity = 0.35;
-  } else if (animatingPhase === "exit-down") {
-    cardTransform = "translateY(105%)";
-    cardOpacity = 0.35;
-  } else if (animatingPhase === "enter-from-bottom") {
-    cardTransform = "translateY(85%)";
-    cardTransition = "none";
-    cardOpacity = 0.6;
-  } else if (animatingPhase === "enter-from-top") {
-    cardTransform = "translateY(-85%)";
-    cardTransition = "none";
-    cardOpacity = 0.6;
-  }
+  const getEmbedSrc = (video: FeedVideoItem, isCurrentlyActive: boolean) => {
+    if (video.platform !== "YOUTUBE") return video.embedUrl;
+    if (!mountAutoplayRef.current.has(video.id)) {
+      mountAutoplayRef.current.set(video.id, isCurrentlyActive ? 1 : 0);
+    }
+    const autoFlag = mountAutoplayRef.current.get(video.id) ?? 0;
+    return `https://www.youtube.com/embed/${video.externalId}?enablejsapi=1&autoplay=${autoFlag}&mute=1&playsinline=1&controls=0&loop=1&playlist=${video.externalId}&rel=0&modestbranding=1`;
+  };
 
   return (
     <div
@@ -676,83 +699,141 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           </div>
         )}
 
-        {/* Full-Screen 9:16 Swipe Player + Separate Clean Footer Bar BELOW Frame */}
+        {/* Full-Screen 9:16 Preloaded Sliding Stack + Clean Footer Bar BELOW Frame */}
         {!loading && currentVideo && (
           <div className="flex w-full max-w-[405px] flex-col items-center">
             <div
               ref={stageRef}
               className="relative aspect-[9/16] h-[calc(100dvh-154px)] max-h-[700px] w-auto max-w-full overflow-hidden rounded-[26px] border-2 border-amber-200 bg-stone-950 shadow-2xl"
             >
-              <div
-                key={currentVideo.id}
-                style={{
-                  transform: cardTransform,
-                  transition: cardTransition,
-                  opacity: cardOpacity,
-                }}
-                className="relative h-full w-full"
-              >
-                {!fallbackActive ? (
-                  <iframe
-                    ref={iframeRef}
-                    key={currentVideo.id}
-                    src={embedSrc}
-                    title={currentVideo.title}
-                    onLoad={() => {
-                      if (currentVideo.platform === "YOUTUBE" && !isMuted) {
-                        setTimeout(() => {
-                          sendYouTubeCommand("unMute");
-                          sendYouTubeCommand("playVideo");
-                        }, 350);
-                      }
-                    }}
-                    className="h-full w-full border-0"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    allowFullScreen
-                    onError={() => setFallbackActive(true)}
-                  />
-                ) : (
-                  <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-stone-900 to-stone-800 p-6 text-center text-white">
-                    <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
-                      <AlertCircle className="h-8 w-8" />
-                    </div>
-                    <h3 className="text-lg font-bold leading-snug">
-                      {currentVideo.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-stone-300">
-                      by {currentVideo.creatorName}
-                    </p>
-                    <p className="mt-4 max-w-xs text-xs leading-relaxed text-stone-400">
-                      This creator disabled embedded playback. Swipe to
-                      continue.
-                    </p>
-                  </div>
-                )}
+              {mountedSlides.map(({ video, idx }) => {
+                const isActive = idx === currentIndex;
+                const relativeSlots = idx - currentIndex;
+                const slideTransform = `translate3d(0, calc(${relativeSlots * 100}% + ${dragOffsetY}px), 0)`;
+                const slideTransition = isDragging
+                  ? "none"
+                  : "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
+                const slideSrc = getEmbedSrc(video, isActive);
 
-                {/* Unobstructed Full-Screen Swipe & Tap Gesture Layer */}
-                {!igInteractMode && (
+                return (
                   <div
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerCancel}
-                    className="touch-none absolute inset-0 z-20 cursor-grab active:cursor-grabbing"
-                  />
-                )}
+                    key={video.id}
+                    style={{
+                      transform: slideTransform,
+                      transition: slideTransition,
+                      willChange: "transform",
+                    }}
+                    className="absolute inset-0 h-full w-full bg-stone-950"
+                  >
+                    {!(isActive && fallbackActive) ? (
+                      <>
+                        {video.platform === "YOUTUBE" && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={`https://i.ytimg.com/vi/${video.externalId}/hqdefault.jpg`}
+                            alt=""
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 z-0 h-full w-full object-cover opacity-50"
+                          />
+                        )}
+                        <iframe
+                          ref={(el) => {
+                            if (el) {
+                              iframeMapRef.current.set(video.id, el);
+                            } else {
+                              iframeMapRef.current.delete(video.id);
+                            }
+                          }}
+                          src={slideSrc}
+                          title={video.title}
+                          onLoad={() => {
+                            if (video.platform !== "YOUTUBE") return;
+                            if (activeVideoIdRef.current === video.id) {
+                              sendCommandToVideo(video.id, "playVideo");
+                              if (!isMutedRef.current) {
+                                sendCommandToVideo(video.id, "unMute");
+                              }
+                              setTimeout(() => {
+                                if (activeVideoIdRef.current === video.id) {
+                                  sendCommandToVideo(video.id, "playVideo");
+                                  if (!isMutedRef.current) {
+                                    sendCommandToVideo(video.id, "unMute");
+                                  }
+                                }
+                              }, 120);
+                            } else if (idx > currentIndex) {
+                              // Pre-warm upcoming slide silently in background so swipe playback is instant
+                              sendCommandToVideo(video.id, "mute");
+                              sendCommandToVideo(video.id, "playVideo");
+                              setTimeout(() => {
+                                if (activeVideoIdRef.current !== video.id) {
+                                  sendCommandToVideo(video.id, "mute");
+                                  sendCommandToVideo(video.id, "playVideo");
+                                }
+                              }, 140);
+                              setTimeout(() => {
+                                if (activeVideoIdRef.current !== video.id) {
+                                  sendCommandToVideo(video.id, "pauseVideo");
+                                  sendCommandToVideo(video.id, "seekTo", [
+                                    0,
+                                    true,
+                                  ]);
+                                }
+                              }, 420);
+                            }
+                          }}
+                          className="relative z-10 h-full w-full border-0"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowFullScreen
+                          onError={() => {
+                            if (isActive) setFallbackActive(true);
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-stone-900 to-stone-800 p-6 text-center text-white">
+                        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
+                          <AlertCircle className="h-8 w-8" />
+                        </div>
+                        <h3 className="text-lg font-bold leading-snug">
+                          {video.title}
+                        </h3>
+                        <p className="mt-1 text-xs text-stone-300">
+                          by {video.creatorName}
+                        </p>
+                        <p className="mt-4 max-w-xs text-xs leading-relaxed text-stone-400">
+                          This creator disabled embedded playback. Swipe to
+                          continue.
+                        </p>
+                      </div>
+                    )}
 
-                {/* Center Tap Play/Pause Feedback */}
-                {tapFeedback && (
-                  <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
-                      {tapFeedback === "play" ? (
-                        <Play className="h-7 w-7 fill-white" />
-                      ) : (
-                        <Pause className="h-7 w-7 fill-white" />
-                      )}
-                    </div>
+                    {/* Unobstructed Full-Screen Swipe & Tap Gesture Layer */}
+                    {isActive && !igInteractMode && (
+                      <div
+                        onPointerDown={handlePointerDown}
+                        onPointerMove={handlePointerMove}
+                        onPointerUp={handlePointerUp}
+                        onPointerCancel={handlePointerCancel}
+                        className="touch-none absolute inset-0 z-20 cursor-grab active:cursor-grabbing"
+                      />
+                    )}
+
+                    {/* Center Tap Play/Pause Feedback */}
+                    {isActive && tapFeedback && (
+                      <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+                        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                          {tapFeedback === "play" ? (
+                            <Play className="h-7 w-7 fill-white" />
+                          ) : (
+                            <Pause className="h-7 w-7 fill-white" />
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })}
             </div>
 
             {/* Clean Info Bar BELOW the Video Frame — Zero Overlap with Subtitles or YouTube Watermark */}

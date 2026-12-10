@@ -107,6 +107,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <link rel="preconnect" href="https://www.youtube.com" />
+        <link rel="preconnect" href="https://i.ytimg.com" />
+        <link rel="preconnect" href="https://s.ytimg.com" />
+      </head>
       <body className="min-h-screen antialiased selection:bg-amber-200 selection:text-amber-950">
         <script
           type="application/ld+json"
