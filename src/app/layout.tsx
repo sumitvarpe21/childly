@@ -44,22 +44,16 @@ export const metadata: Metadata = {
     url: "https://www.childly.in",
     siteName: "childly",
     type: "website",
-    images: [
-      {
-        url: "/icon-512.png",
-        width: 512,
-        height: 512,
-        alt: "childly — Intentional Short-Form Video for Kids",
-      },
-    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "childly — Safe, Scheduled Shorts & Reels for Kids",
     description:
       "7-day character-building themes, blocklist rules, and distraction-free Kids Mode.",
-    images: ["/icon-512.png"],
   },
+  verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+    : undefined,
   icons: {
     icon: "/icon-512.png",
     apple: "/apple-icon.png",

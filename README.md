@@ -1,5 +1,7 @@
 # childly — Scheduled Character-Building Short-Form Video Web App
 
+Live website: **[https://www.childly.in](https://www.childly.in)** ([Kids Mode](https://www.childly.in/watch) • [Parent Hub](https://www.childly.in/parent))
+
 **childly** gives parents intentional control over short-form videos watched by children using public **YouTube Shorts** and **Instagram Reels**—without open feeds, random recommendations, or unapproved content.
 
 ## Features

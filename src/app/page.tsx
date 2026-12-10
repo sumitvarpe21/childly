@@ -185,6 +185,80 @@ export default function LandingPage() {
             })}
           </div>
         </section>
+
+        {/* FAQ + Structured Data for Search Engines */}
+        <section className="mt-10 rounded-3xl border border-stone-200/80 bg-white p-6 shadow-sm">
+          <h2 className="text-lg font-extrabold text-stone-900">
+            Frequently Asked Questions about childly
+          </h2>
+          <div className="mt-4 grid gap-4 md:grid-cols-3">
+            <div className="rounded-2xl bg-stone-50 p-4">
+              <h3 className="text-sm font-bold text-stone-900">
+                What is childly (childly.in)?
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
+                childly is a parent-controlled short-form video web app for
+                YouTube Shorts and Instagram Reels that replaces open algorithmic
+                feeds with daily character-building themes.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-stone-50 p-4">
+              <h3 className="text-sm font-bold text-stone-900">
+                How does filtering work in Kids Mode?
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
+                Only Shorts &amp; Reels matching today&apos;s scheduled theme,
+                allowed languages, and safety rules appear—with zero open search
+                and a PIN-locked Parent Hub.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-stone-50 p-4">
+              <h3 className="text-sm font-bold text-stone-900">
+                Which languages does childly support?
+              </h3>
+              <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
+                Parents can filter each weekday across Marathi, Hindi, and
+                English stories covering Knowledge, History, Saints, Mythology,
+                Science, and Life Skills.
+              </p>
+            </div>
+          </div>
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{
+              __html: JSON.stringify({
+                "@context": "https://schema.org",
+                "@type": "FAQPage",
+                mainEntity: [
+                  {
+                    "@type": "Question",
+                    name: "What is childly (childly.in)?",
+                    acceptedAnswer: {
+                      "@type": "Answer",
+                      text: "childly is a parent-controlled short-form video web app for YouTube Shorts and Instagram Reels that replaces open algorithmic feeds with daily character-building themes.",
+                    },
+                  },
+                  {
+                    "@type": "Question",
+                    name: "How does filtering work in Kids Mode?",
+                    acceptedAnswer: {
+                      "@type": "Answer",
+                      text: "Only Shorts and Reels matching today's scheduled theme, allowed languages, and parent blocklists appear—with zero open search and a PIN-locked Parent Hub.",
+                    },
+                  },
+                  {
+                    "@type": "Question",
+                    name: "Which languages does childly support?",
+                    acceptedAnswer: {
+                      "@type": "Answer",
+                      text: "Parents can filter each weekday across Marathi, Hindi, and English stories covering Knowledge, History, Saints, Mythology, Science, and Life Skills.",
+                    },
+                  },
+                ],
+              }),
+            }}
+          />
+        </section>
       </main>
 
       <footer className="border-t border-amber-200/70 bg-white/70 py-6">
