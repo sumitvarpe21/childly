@@ -3,25 +3,62 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.childly.in"),
+  applicationName: "childly",
   title: {
-    default: "childly — Intentional Short-Form Video for Kids",
+    default: "childly — Safe, Scheduled YouTube Shorts & Reels for Kids",
     template: "%s | childly",
   },
   description:
-    "Parent-controlled weekly schedule & strict content filtering for curated YouTube Shorts and Instagram Reels. Zero open feeds, zero random recommendations.",
+    "childly (childly.in) gives parents intentional control over YouTube Shorts and Instagram Reels with a 7-day character-building schedule, strict blocklist filtering, and Marathi, Hindi & English themes.",
+  keywords: [
+    "childly",
+    "childly.in",
+    "kids youtube shorts",
+    "safe reels for kids",
+    "parental control youtube shorts",
+    "character building videos for kids",
+    "weekly kids video schedule",
+    "marathi hindi english kids shorts",
+  ],
+  authors: [{ name: "childly" }],
+  creator: "childly",
+  publisher: "childly",
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-snippet": -1,
+      "max-image-preview": "large",
+      "max-video-preview": -1,
+    },
+  },
   openGraph: {
-    title: "childly — Intentional Short-Form Video for Kids",
+    title: "childly — Safe, Scheduled YouTube Shorts & Reels for Kids",
     description:
       "Give kids character-building YouTube Shorts & Instagram Reels on a parent-controlled weekly schedule—no open search, no unapproved feeds.",
     url: "https://www.childly.in",
     siteName: "childly",
     type: "website",
+    images: [
+      {
+        url: "/icon-512.png",
+        width: 512,
+        height: 512,
+        alt: "childly — Intentional Short-Form Video for Kids",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "childly — Safe, Scheduled Shorts & Reels for Kids",
     description:
       "7-day character-building themes, blocklist rules, and distraction-free Kids Mode.",
+    images: ["/icon-512.png"],
   },
   icons: {
     icon: "/icon-512.png",
@@ -33,6 +70,32 @@ export const metadata: Metadata = {
     title: "childly",
   },
 };
+
+const structuredDataJson = JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      name: "childly",
+      alternateName: ["Childly", "childly.in"],
+      url: "https://www.childly.in",
+      description:
+        "Parent-controlled weekly schedule & strict content filtering for YouTube Shorts and Instagram Reels.",
+    },
+    {
+      "@type": "WebApplication",
+      name: "childly",
+      url: "https://www.childly.in",
+      applicationCategory: "EducationalApplication",
+      operatingSystem: "Web, Android, iOS",
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "INR",
+      },
+    },
+  ],
+});
 
 export const viewport: Viewport = {
   themeColor: "#F59E0B",
@@ -49,6 +112,10 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="min-h-screen antialiased selection:bg-amber-200 selection:text-amber-950">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: structuredDataJson }}
+        />
         {children}
       </body>
     </html>

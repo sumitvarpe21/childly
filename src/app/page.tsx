@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import {
   Play,
@@ -16,6 +17,17 @@ import {
   DAYS_OF_WEEK,
   DEFAULT_WEEKLY_MAP,
 } from "@/lib/constants";
+
+export const metadata: Metadata = {
+  title: {
+    absolute: "childly — Safe, Scheduled YouTube Shorts & Reels for Kids",
+  },
+  description:
+    "childly gives parents full control over short-form videos with a 7-day character-building curriculum, PIN lock, and content blocklists in Marathi, Hindi, and English.",
+  alternates: {
+    canonical: "/",
+  },
+};
 
 export default function LandingPage() {
   return (
@@ -174,6 +186,23 @@ export default function LandingPage() {
           </div>
         </section>
       </main>
+
+      <footer className="border-t border-amber-200/70 bg-white/70 py-6">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 text-xs text-stone-500">
+          <p>
+            <strong className="text-stone-800">childly</strong> (childly.in) —
+            Parent-controlled YouTube Shorts &amp; Instagram Reels for Kids.
+          </p>
+          <nav className="flex items-center gap-4 font-semibold">
+            <Link href="/watch" className="hover:text-amber-700">
+              Kids Mode
+            </Link>
+            <Link href="/parent" className="hover:text-amber-700">
+              Parent Hub
+            </Link>
+          </nav>
+        </div>
+      </footer>
     </div>
   );
 }

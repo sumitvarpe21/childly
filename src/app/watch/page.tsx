@@ -11,8 +11,11 @@ import { KidsFeedView } from "@/components/KidsFeedView";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Kids Mode",
-  description: "Distraction-free, parent-scheduled YouTube Shorts & Instagram Reels.",
+  title: "Kids Mode — Filtered Shorts & Reels",
+  description: "Distraction-free, parent-scheduled YouTube Shorts & Instagram Reels on childly.",
+  alternates: {
+    canonical: "/watch",
+  },
 };
 
 export default async function WatchPage() {
