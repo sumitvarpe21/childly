@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Lock, ShieldCheck, Delete, X } from "lucide-react";
 
 interface PinLockModalProps {
@@ -26,35 +26,58 @@ export function PinLockModal({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  if (!isOpen) return null;
-
-  async function submitPin(currentPin: string) {
-    if (currentPin.length < 4 || currentPin.length > 6) {
-      setError("Enter a 4 to 6 digit PIN.");
-      return;
-    }
-    setLoading(true);
-    setError("");
-    try {
-      const res = await fetch("/api/auth/verify-pin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: currentPin }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || "Incorrect PIN.");
-        setPin("");
+  const submitPin = useCallback(
+    async (currentPin: string) => {
+      if (currentPin.length < 4 || currentPin.length > 6) {
+        setError("Enter a 4 to 6 digit PIN.");
         return;
       }
-      setPin("");
-      onSuccess();
-    } catch {
-      setError("Network error verifying PIN.");
-    } finally {
-      setLoading(false);
+      setLoading(true);
+      setError("");
+      try {
+        const res = await fetch("/api/auth/verify-pin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin: currentPin }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error || "Incorrect PIN.");
+          setPin("");
+          return;
+        }
+        setPin("");
+        onSuccess();
+      } catch {
+        setError("Network error verifying PIN.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [onSuccess]
+  );
+
+  // Allow physical hardware keyboard typing on desktop without opening Android/iOS soft keyboard
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (loading) return;
+      if (/^\d$/.test(e.key)) {
+        setError("");
+        setPin((prev) => (prev.length < 6 ? prev + e.key : prev));
+      } else if (e.key === "Backspace") {
+        setError("");
+        setPin((prev) => prev.slice(0, -1));
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        submitPin(pin);
+      }
     }
-  }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, loading, pin, submitPin]);
+
+  if (!isOpen) return null;
 
   function appendDigit(digit: string) {
     if (pin.length >= 6) return;
@@ -91,26 +114,17 @@ export function PinLockModal({
         )}
       </div>
 
-      {/* PIN Dots / Input */}
+      {/* Read-only PIN display: prevents Android/iOS soft keyboard & autofill bar from covering the keypad */}
       <div className="mb-4">
         <input
           type="password"
-          inputMode="numeric"
-          maxLength={6}
+          readOnly
+          inputMode="none"
+          autoComplete="off"
+          aria-label="Parent PIN display"
           value={pin}
-          onChange={(e) => {
-            const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
-            setError("");
-            setPin(digits);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              submitPin(pin);
-            }
-          }}
           placeholder="••••"
-          className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-center text-2xl font-bold tracking-[0.5em] text-stone-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
-          autoFocus
+          className="w-full cursor-default select-none rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-center text-2xl font-bold tracking-[0.5em] text-stone-900 outline-none"
         />
       </div>
 

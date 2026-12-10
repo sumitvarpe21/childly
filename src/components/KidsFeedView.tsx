@@ -45,7 +45,6 @@ function writeWatchedToStorage(ids: string[]) {
   } catch {
     // Ignore quota errors
   }
-  // Sync latest 50 IDs into cookie so SSR /watch skips already-watched clips on reopen
   const cookieIds = trimmed.slice(-50).join(",");
   document.cookie = `childly_recent_seen=${encodeURIComponent(cookieIds)}; path=/; max-age=604800; SameSite=Lax`;
 }
@@ -145,7 +144,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
             });
           }
         } else if (!resetSeen && freshOnly.length === 0 && excludeSet.size > 0) {
-          // Only recycle if the entire theme pool has genuinely been exhausted
           await loadFeed(false, true);
           return;
         } else {
@@ -208,7 +206,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     }
   }, [fetchingMore, feed?.liveDiscoveryEnabled]);
 
-  // On mount: hydrate persistent localStorage watched history & immediately skip any already-watched SSR videos
   useEffect(() => {
     const stored = readWatchedFromStorage();
     seenIdsRef.current = stored;
@@ -225,19 +222,16 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     );
 
     if (dayMismatch || unwatchedSsr.length === 0) {
-      // Do NOT replay old watched videos first—fetch brand-new live Shorts immediately!
       setVideos([]);
       loadFeed(false);
     } else {
       setVideos(unwatchedSsr);
       setLoading(false);
-      // Quietly fetch additional live Shorts behind the already-playing unwatched Short
       loadFeed(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Pre-fetch next batch well before reaching the end (< 6 upcoming clips left)
   useEffect(() => {
     if (
       videos.length > 0 &&
@@ -255,7 +249,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
   const currentVideo = videos[currentIndex] ?? null;
 
-  // Mark the active Short as seen after 3s of viewing so closing the app mid-video won't replay it on reopen
   useEffect(() => {
     if (!currentVideo || loading) return;
     const timer = setTimeout(() => {
@@ -307,8 +300,8 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   }, [currentVideo, isPaused, isMuted, sendYouTubeCommand]);
 
   const handleToggleMute = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
+    (e?: React.MouseEvent) => {
+      e?.stopPropagation();
       if (currentVideo?.platform !== "YOUTUBE") return;
       if (isMuted) {
         sendYouTubeCommand("unMute");
@@ -324,7 +317,11 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   );
 
   const commitNext = useCallback(async () => {
-    if (transitionLockRef.current || !currentVideo || videosRef.current.length === 0)
+    if (
+      transitionLockRef.current ||
+      !currentVideo ||
+      videosRef.current.length === 0
+    )
       return;
     transitionLockRef.current = true;
     setAnimatingPhase("exit-up");
@@ -356,12 +353,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
     let nextIdx = currentIndex + 1;
     if (nextIdx >= videosRef.current.length) {
-      // Try fetching genuinely new Shorts before ever wrapping around
       const added = await fetchMoreLiveClips();
       if (added > 0) {
         nextIdx = currentIndex + 1;
       } else {
-        // Exhausted current theme pool—fetch fresh cycle cleanly
         await loadFeed(false, true);
         setAnimatingPhase("idle");
         transitionLockRef.current = false;
@@ -380,10 +375,21 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     setTimeout(() => {
       transitionLockRef.current = false;
     }, 320);
-  }, [currentVideo, currentIndex, markSeen, fetchMoreLiveClips, loadFeed]);
+  }, [
+    currentVideo,
+    currentIndex,
+    feed?.isParentLoggedIn,
+    markSeen,
+    fetchMoreLiveClips,
+    loadFeed,
+  ]);
 
   const commitPrevious = useCallback(async () => {
-    if (transitionLockRef.current || videosRef.current.length <= 1 || currentIndex === 0) {
+    if (
+      transitionLockRef.current ||
+      videosRef.current.length <= 1 ||
+      currentIndex === 0
+    ) {
       setDragOffsetY(0);
       return;
     }
@@ -533,7 +539,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       onWheel={handleWheel}
       className="flex min-h-[100dvh] flex-col bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40 select-none"
     >
-      {/* Distraction-free Kids Header */}
+      {/* Distraction-free Kids Header (Sound toggle lives here, never overlapping video!) */}
       <header className="sticky top-0 z-30 border-b border-amber-200/70 bg-[#FFFBF2]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -559,6 +565,43 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {currentVideo?.platform === "YOUTUBE" && !fallbackActive && (
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                title={isMuted ? "Tap for sound" : "Mute sound"}
+                aria-label={isMuted ? "Unmute sound" : "Mute sound"}
+                className={`flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold shadow-sm transition ${
+                  isMuted
+                    ? "border-amber-300 bg-amber-100 text-amber-900 hover:bg-amber-200"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                }`}
+              >
+                {isMuted ? (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Sound</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">On</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {igInteractMode && (
+              <button
+                type="button"
+                onClick={() => setIgInteractMode(false)}
+                className="flex h-8 items-center gap-1 rounded-full bg-amber-500 px-2.5 text-[11px] font-bold text-white shadow-sm"
+              >
+                <Hand className="h-3.5 w-3.5" />
+                Swipe
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -593,9 +636,9 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       </header>
 
       {/* Main Unlimited Swipeable Shorts & Reels Stage */}
-      <main className="flex flex-1 flex-col items-center justify-center overflow-hidden px-3 py-3">
+      <main className="flex flex-1 flex-col items-center justify-center overflow-hidden px-3 py-2">
         {loading && (
-          <div className="flex aspect-[9/16] h-[calc(100dvh-100px)] max-h-[760px] flex-col items-center justify-center rounded-[28px] border border-amber-200 bg-white p-6 text-center shadow-md">
+          <div className="flex aspect-[9/16] h-[calc(100dvh-140px)] max-h-[720px] flex-col items-center justify-center rounded-[28px] border border-amber-200 bg-white p-6 text-center shadow-md">
             <RefreshCw className="mb-3 h-8 w-8 animate-spin text-amber-500" />
             <p className="text-sm font-semibold text-stone-600">
               Loading fresh Shorts...
@@ -633,133 +676,102 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           </div>
         )}
 
-        {/* Full-Screen 9:16 Swipe Viewport */}
+        {/* Full-Screen 9:16 Swipe Player + Separate Clean Footer Bar BELOW Frame */}
         {!loading && currentVideo && (
-          <div
-            ref={stageRef}
-            className="relative aspect-[9/16] h-[calc(100dvh-96px)] max-h-[780px] w-auto max-w-[calc(100vw-24px)] overflow-hidden rounded-[28px] border-2 border-amber-200 bg-stone-950 shadow-2xl"
-          >
+          <div className="flex flex-col items-center">
             <div
-              key={currentVideo.id}
-              style={{
-                transform: cardTransform,
-                transition: cardTransition,
-                opacity: cardOpacity,
-              }}
-              className="relative h-full w-full"
+              ref={stageRef}
+              className="relative aspect-[9/16] h-[calc(100dvh-142px)] max-h-[720px] w-auto max-w-[calc(100vw-24px)] overflow-hidden rounded-[26px] border-2 border-amber-200 bg-stone-950 shadow-2xl"
             >
-              {!fallbackActive ? (
-                <iframe
-                  ref={iframeRef}
-                  key={currentVideo.id}
-                  src={embedSrc}
-                  title={currentVideo.title}
-                  onLoad={() => {
-                    if (currentVideo.platform === "YOUTUBE" && !isMuted) {
-                      setTimeout(() => {
-                        sendYouTubeCommand("unMute");
-                        sendYouTubeCommand("playVideo");
-                      }, 350);
-                    }
-                  }}
-                  className="h-full w-full border-0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                  onError={() => setFallbackActive(true)}
-                />
-              ) : (
-                <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-stone-900 to-stone-800 p-6 text-center text-white">
-                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
-                    <AlertCircle className="h-8 w-8" />
+              <div
+                key={currentVideo.id}
+                style={{
+                  transform: cardTransform,
+                  transition: cardTransition,
+                  opacity: cardOpacity,
+                }}
+                className="relative h-full w-full"
+              >
+                {!fallbackActive ? (
+                  <iframe
+                    ref={iframeRef}
+                    key={currentVideo.id}
+                    src={embedSrc}
+                    title={currentVideo.title}
+                    onLoad={() => {
+                      if (currentVideo.platform === "YOUTUBE" && !isMuted) {
+                        setTimeout(() => {
+                          sendYouTubeCommand("unMute");
+                          sendYouTubeCommand("playVideo");
+                        }, 350);
+                      }
+                    }}
+                    className="h-full w-full border-0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    onError={() => setFallbackActive(true)}
+                  />
+                ) : (
+                  <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-stone-900 to-stone-800 p-6 text-center text-white">
+                    <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
+                      <AlertCircle className="h-8 w-8" />
+                    </div>
+                    <h3 className="text-lg font-bold leading-snug">
+                      {currentVideo.title}
+                    </h3>
+                    <p className="mt-1 text-xs text-stone-300">
+                      by {currentVideo.creatorName}
+                    </p>
+                    <p className="mt-4 max-w-xs text-xs leading-relaxed text-stone-400">
+                      This creator disabled embedded playback. Swipe to
+                      continue.
+                    </p>
                   </div>
-                  <h3 className="text-lg font-bold leading-snug">
-                    {currentVideo.title}
-                  </h3>
-                  <p className="mt-1 text-xs text-stone-300">
-                    by {currentVideo.creatorName}
-                  </p>
-                  <p className="mt-4 max-w-xs text-xs leading-relaxed text-stone-400">
-                    This creator disabled embedded playback. Swipe to continue.
-                  </p>
-                </div>
-              )}
-
-              {/* FULL-SCREEN SWIPE & TAP GESTURE LAYER */}
-              {!igInteractMode && (
-                <div
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  onPointerCancel={handlePointerCancel}
-                  className="touch-none absolute inset-0 z-20 cursor-grab active:cursor-grabbing"
-                />
-              )}
-
-              {/* Center Tap Play/Pause Pop Feedback */}
-              {tapFeedback && (
-                <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
-                    {tapFeedback === "play" ? (
-                      <Play className="h-7 w-7 fill-white" />
-                    ) : (
-                      <Pause className="h-7 w-7 fill-white" />
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Top-Right Controls */}
-              <div className="pointer-events-auto absolute right-3 top-3 z-30 flex items-center gap-2">
-                {currentVideo.platform === "YOUTUBE" && !fallbackActive && (
-                  <button
-                    type="button"
-                    onClick={handleToggleMute}
-                    className="flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-sm transition hover:bg-black/75"
-                  >
-                    {isMuted ? (
-                      <>
-                        <VolumeX className="h-3.5 w-3.5 text-amber-300" />
-                        Tap for sound
-                      </>
-                    ) : (
-                      <>
-                        <Volume2 className="h-3.5 w-3.5 text-emerald-300" />
-                        Sound on
-                      </>
-                    )}
-                  </button>
                 )}
 
-                {igInteractMode && (
-                  <button
-                    type="button"
-                    onClick={() => setIgInteractMode(false)}
-                    className="flex items-center gap-1 rounded-full bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-white shadow"
-                  >
-                    <Hand className="h-3.5 w-3.5" />
-                    Enable Swipe
-                  </button>
+                {/* Unobstructed Full-Screen Swipe & Tap Gesture Layer */}
+                {!igInteractMode && (
+                  <div
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    onPointerCancel={handlePointerCancel}
+                    className="touch-none absolute inset-0 z-20 cursor-grab active:cursor-grabbing"
+                  />
+                )}
+
+                {/* Center Tap Play/Pause Feedback */}
+                {tapFeedback && (
+                  <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+                      {tapFeedback === "play" ? (
+                        <Play className="h-7 w-7 fill-white" />
+                      ) : (
+                        <Pause className="h-7 w-7 fill-white" />
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
+            </div>
 
-              {/* Minimal Bottom Caption Overlay */}
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-4 pb-3 pt-8 text-white">
-                <h2 className="line-clamp-2 text-sm font-bold leading-snug drop-shadow">
+            {/* Clean Info Bar BELOW the Video Frame — Zero Overlap with Subtitles or YouTube Watermark */}
+            <div className="mt-2 flex w-full max-w-[405px] items-center justify-between gap-3 rounded-2xl border border-amber-200/70 bg-white/90 px-3.5 py-2 shadow-sm">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-stone-900">
                   {currentVideo.title}
-                </h2>
-                <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-stone-200">
-                  <span className="truncate drop-shadow">
-                    {currentVideo.creatorName}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setFallbackActive((prev) => !prev)}
-                    className="pointer-events-auto shrink-0 text-[10px] font-medium text-white/75 underline-offset-2 hover:text-white hover:underline"
-                  >
-                    {fallbackActive ? "Retry embed" : "Not loading?"}
-                  </button>
-                </div>
+                </p>
+                <p className="truncate text-[11px] text-stone-500">
+                  {currentVideo.creatorName}
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => setFallbackActive((prev) => !prev)}
+                className="shrink-0 rounded-xl bg-stone-100 px-2.5 py-1 text-[11px] font-semibold text-stone-600 hover:bg-amber-100 hover:text-amber-900"
+              >
+                {fallbackActive ? "Retry embed" : "Not loading?"}
+              </button>
             </div>
           </div>
         )}

@@ -54,7 +54,50 @@ const DEFAULT_SAFETY_BLOCK_KEYWORDS = [
   "sigma",
   "boyfriend",
   "girlfriend",
+  "podcast",
+  "movie",
+  "review",
+  "trailer",
+  "mystery",
+  "boxoffice",
+  "box office",
+  "bollywood",
+  "cinema",
+  "film",
+  "interview",
+  "reaction",
+  "akshat gupta",
+  "beer biceps",
+  "ranveer",
 ];
+
+/**
+ * Rejects non-selected regional Unicode scripts (e.g. Gujarati, Tamil, Telugu,
+ * Kannada, Malayalam, Bengali, Gurmukhi, Odia, Arabic/Urdu) and Devanagari
+ * unless MARATHI or HINDI is explicitly allowed.
+ */
+export function hasDisallowedScript(
+  text: string,
+  allowedLanguages: string[]
+): boolean {
+  if (!text) return false;
+  const allowDevanagari =
+    allowedLanguages.includes("MARATHI") || allowedLanguages.includes("HINDI");
+
+  // Always block scripts outside Marathi / Hindi / English
+  const nonTargetScripts =
+    /[\u0980-\u09FF\u0A00-\u0A7F\u0A80-\u0AFF\u0B00-\u0B7F\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F\u0600-\u06FF]/;
+  if (nonTargetScripts.test(text)) {
+    return true;
+  }
+
+  // Block Devanagari when only ENGLISH (or no Devanagari language) is selected
+  if (!allowDevanagari && /[\u0900-\u097F]/.test(text)) {
+    return true;
+  }
+
+  return false;
+}
 
 // Deep, varied sub-topic queries per theme & language
 const THEME_QUERIES: Record<string, Record<string, string[]>> = {
@@ -500,8 +543,9 @@ async function fetchLiveShortsForQuery(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3200);
     const spParam = sp ? `&sp=${sp}` : "";
+    const filteredQuery = `${query} -podcast -movie -review -trailer -mystery -boxoffice`;
     const res = await fetch(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=IN${spParam}`,
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(filteredQuery)}&hl=en&gl=IN${spParam}`,
       {
         signal: controller.signal,
         headers: {
@@ -527,7 +571,7 @@ async function getSharedPoolForTheme(
   allowedLanguages: string[],
   forceExpand: boolean
 ): Promise<LiveShortItem[]> {
-  const poolKey = `${[...themes].sort().join("|")}::${[...allowedLanguages].sort().join("|")}`;
+  const poolKey = `v2::${[...themes].sort().join("|")}::${[...allowedLanguages].sort().join("|")}`;
 
   // 1. Check fast per-Lambda memory cache
   if (!forceExpand) {
@@ -597,10 +641,16 @@ async function getSharedPoolForTheme(
 
     const mergedMap = new Map<string, LiveShortItem>();
     for (const item of batches.flat()) {
+      if (hasDisallowedScript(`${item.title} ${item.creatorName}`, allowedLanguages)) {
+        continue;
+      }
       mergedMap.set(item.externalId, item);
     }
     for (const prevItem of existingPoolItems) {
-      if (!mergedMap.has(prevItem.externalId)) {
+      if (
+        !mergedMap.has(prevItem.externalId) &&
+        !hasDisallowedScript(`${prevItem.title} ${prevItem.creatorName}`, allowedLanguages)
+      ) {
         mergedMap.set(prevItem.externalId, prevItem);
       }
     }
@@ -684,6 +734,11 @@ export async function discoverFilteredLiveShorts(params: {
         excludeIds.has(item.id) ||
         excludeIds.has(item.externalId)
       ) {
+        blockedCount++;
+        continue;
+      }
+
+      if (hasDisallowedScript(`${item.title} ${item.creatorName}`, targetLangs)) {
         blockedCount++;
         continue;
       }

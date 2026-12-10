@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseVideoUrl, normalizeBlocklistValue } from "../video-url";
-import { diversifyFeedOrder } from "../live-shorts";
+import { diversifyFeedOrder, hasDisallowedScript } from "../live-shorts";
 import {
   evaluateVideoEligibility,
   getEligibleVideosForDay,
@@ -168,4 +168,32 @@ test("diversifyFeedOrder caps repeated topics and avoids consecutive duplicates"
     .filter((i) => i.title.toLowerCase().includes("vivekananda")).length;
   assert.equal(firstFiveVivek, 2);
   assert.equal(diversified.length, 7);
+});
+
+test("hasDisallowedScript rejects Gujarati/non-target scripts and Devanagari for English-only", () => {
+  const defaultLangs = ["MARATHI", "HINDI", "ENGLISH"];
+  // Reject Gujarati (leaked Short reported on Thursday)
+  assert.equal(
+    hasDisallowedScript("રામાયણ વિશેની 5 અમુલ્ય વાતો", defaultLangs),
+    true
+  );
+  // Reject Tamil / Telugu
+  assert.equal(hasDisallowedScript("ராமாயணம் கதை", defaultLangs), true);
+  assert.equal(hasDisallowedScript("రామాయణం కథ", defaultLangs), true);
+
+  // Allow Devanagari when Marathi or Hindi is allowed
+  assert.equal(
+    hasDisallowedScript("रामायण से सीखने योग्य बातें", defaultLangs),
+    false
+  );
+  // Reject Devanagari when only ENGLISH is selected
+  assert.equal(
+    hasDisallowedScript("रामायण से सीखने योग्य बातें", ["ENGLISH"]),
+    true
+  );
+  // Allow clean English text
+  assert.equal(
+    hasDisallowedScript("Stories from Ramayana for Kids", ["ENGLISH"]),
+    false
+  );
 });
