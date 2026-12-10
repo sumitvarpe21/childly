@@ -55,7 +55,7 @@ const DEFAULT_SAFETY_BLOCK_KEYWORDS = [
   "girlfriend",
 ];
 
-// Broad, diverse topic queries per theme & language so one figure never dominates
+// Deep, varied sub-topic queries per theme & language
 const THEME_QUERIES: Record<string, Record<string, string[]>> = {
   "Knowledge & General Awareness": {
     ENGLISH: [
@@ -64,16 +64,23 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "ocean facts for kids #shorts",
       "inventions history kids #shorts",
       "geography facts for kids #shorts",
+      "solar system planets kids #shorts",
+      "wonders of the world kids #shorts",
+      "amazing animal facts kids #shorts",
+      "human body facts for kids #shorts",
+      "dinosaur facts for kids #shorts",
     ],
     MARATHI: [
       "marathi general knowledge kids #shorts",
       "marathi mahiti facts #shorts",
       "marathi gk quiz #shorts",
+      "space facts marathi #shorts",
     ],
     HINDI: [
       "kids general knowledge hindi #shorts",
       "abdul kalam motivational story hindi #shorts",
       "interesting world facts kids hindi #shorts",
+      "solar system facts hindi #shorts",
     ],
   },
   "History & Heritage": {
@@ -82,16 +89,21 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "maharashtra forts story marathi #shorts",
       "sambhaji maharaj story marathi #shorts",
       "tanaji malusare marathi #shorts",
+      "baji prabhu deshpande marathi #shorts",
+      "raigad fort history marathi #shorts",
     ],
     HINDI: [
       "indian history stories kids hindi #shorts",
       "maharana pratap story hindi #shorts",
       "rani lakshmibai story hindi #shorts",
+      "shivaji maharaj story hindi #shorts",
+      "ashoka emperor history hindi #shorts",
     ],
     ENGLISH: [
       "indian history stories for kids #shorts",
       "ancient india heritage facts #shorts",
       "world history facts for kids #shorts",
+      "ancient monuments india #shorts",
     ],
   },
   "Saints & Moral Stories": {
@@ -100,18 +112,23 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "sant dnyaneshwar story marathi #shorts",
       "marathi bodhkatha moral story #shorts",
       "sant namdev story marathi #shorts",
+      "sant eknath story marathi #shorts",
+      "samarth ramdas swami marathi #shorts",
     ],
     HINDI: [
       "gautam buddha moral story hindi #shorts",
       "kabir ke dohe kids hindi #shorts",
       "hindi moral story honesty kindness #shorts",
       "swami vivekananda story hindi #shorts",
+      "guru nanak dev ji story hindi #shorts",
+      "sant ravidas story hindi #shorts",
     ],
     ENGLISH: [
       "gautam buddha moral story kids #shorts",
       "honesty kindness moral story kids #shorts",
       "aesop fables moral story kids #shorts",
       "helping others moral story kids #shorts",
+      "swami vivekananda story kids #shorts",
     ],
   },
   "Gods, Mythology & Ethics": {
@@ -120,16 +137,21 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "ganesha animated story kids #shorts",
       "krishna moral story kids #shorts",
       "ramayana ethics story kids #shorts",
+      "arjuna mahabharata story kids #shorts",
+      "prahlad bhakti story kids #shorts",
     ],
     HINDI: [
       "bal hanuman story hindi #shorts",
       "bal krishna leela kids hindi #shorts",
       "bal ganesh story hindi #shorts",
+      "ramayan moral story hindi #shorts",
+      "shravan kumar story hindi #shorts",
     ],
     MARATHI: [
       "bal ganesh katha marathi #shorts",
       "ramayan story marathi #shorts",
       "krishna katha marathi #shorts",
+      "hanuman katha marathi #shorts",
     ],
   },
   "Science, Nature & Curiosity": {
@@ -138,6 +160,9 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "nature animal facts kids #shorts",
       "easy science experiment for kids #shorts",
       "human body facts for kids #shorts",
+      "physics tricks for kids #shorts",
+      "weather lightning rainbow kids #shorts",
+      "plant growth science kids #shorts",
     ],
     MARATHI: [
       "science facts marathi #shorts",
@@ -148,6 +173,7 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "science facts for kids hindi #shorts",
       "science experiment kids hindi #shorts",
       "animal facts kids hindi #shorts",
+      "space science hindi #shorts",
     ],
   },
   "Good Manners, Discipline & Life Skills": {
@@ -156,6 +182,8 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "good habits story for kids #shorts",
       "sharing caring kids story #shorts",
       "gratitude thank you kids #shorts",
+      "respect elders story kids #shorts",
+      "time management habits kids #shorts",
     ],
     MARATHI: [
       "changlya savayi marathi kids #shorts",
@@ -164,6 +192,7 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
     HINDI: [
       "good habits for kids hindi #shorts",
       "good manners kids hindi #shorts",
+      "achhi aadatein bachon ke liye #shorts",
     ],
   },
   "Storytelling, Folk Tales & Culture": {
@@ -172,19 +201,25 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
       "akbar birbal story english #shorts",
       "tenali rama story kids #shorts",
       "bedtime moral fable kids #shorts",
+      "clever rabbit moral story #shorts",
+      "lion and mouse story kids #shorts",
     ],
     MARATHI: [
       "marathi goshti kids #shorts",
       "panchatantra story marathi #shorts",
       "akbar birbal marathi #shorts",
+      "aaji chya goshti marathi #shorts",
     ],
     HINDI: [
       "panchatantra hindi kahani #shorts",
       "akbar birbal story hindi #shorts",
       "tenali rama story hindi #shorts",
+      "dadima ki kahani hindi #shorts",
     ],
   },
 };
+
+const SORT_MODES = ["", "CAM%3D", "CAI%3D"] as const;
 
 const TOPIC_STOPWORDS = new Set([
   "story",
@@ -214,9 +249,6 @@ const TOPIC_STOPWORDS = new Set([
   "amazing",
 ]);
 
-/**
- * Extracts a primary topic token from a title so we can limit duplicates and interleave topics.
- */
 export function extractPrimaryTopicKey(title: string): string {
   const words = title
     .toLowerCase()
@@ -224,7 +256,6 @@ export function extractPrimaryTopicKey(title: string): string {
     .split(/\s+/)
     .filter((w) => w.length >= 4 && !TOPIC_STOPWORDS.has(w));
 
-  // Recognize multi-mention figures first so variations cluster cleanly
   const joined = words.join(" ");
   const knownEntities = [
     "vivekananda",
@@ -256,10 +287,6 @@ export function extractPrimaryTopicKey(title: string): string {
   return words[0] ?? "general";
 }
 
-/**
- * Caps any single topic to `maxPerTopic` items and interleaves items so consecutive Shorts
- * are never about the exact same topic/figure.
- */
 export function diversifyFeedOrder<
   T extends { externalId: string; title: string; theme?: string }
 >(items: T[], maxPerTopic = 2): T[] {
@@ -278,7 +305,6 @@ export function diversifyFeedOrder<
     }
   }
 
-  // Round-robin pick across topic buckets so consecutive items come from different topics
   const queues = Array.from(topicBuckets.values()).sort(
     () => Math.random() - 0.5
   );
@@ -304,6 +330,23 @@ interface CachedPoolEntry {
 
 const queryCache = new Map<string, CachedPoolEntry>();
 const CACHE_TTL_MS = 10 * 60 * 1000;
+
+function extractRunsText(field: unknown): string {
+  if (!field || typeof field !== "object") return "";
+  const obj = field as Record<string, unknown>;
+  if (typeof obj.simpleText === "string") return obj.simpleText;
+  if (Array.isArray(obj.runs)) {
+    return obj.runs
+      .map((r) =>
+        r && typeof r === "object" && typeof (r as Record<string, unknown>).text === "string"
+          ? String((r as Record<string, unknown>).text)
+          : ""
+      )
+      .join("")
+      .trim();
+  }
+  return "";
+}
 
 function extractShortsFromHtml(
   html: string,
@@ -336,13 +379,11 @@ function extractShortsFromHtml(
             typeof rwe?.videoId === "string" ? rwe.videoId : undefined;
 
           if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-            let title = "";
-            const headline = obj.headline as
-              | Record<string, unknown>
-              | undefined;
-            if (typeof headline?.simpleText === "string") {
-              title = headline.simpleText;
-            }
+            let title =
+              extractRunsText(obj.title) ||
+              extractRunsText(obj.headline) ||
+              "";
+
             if (
               !title &&
               obj.overlayMetadata &&
@@ -363,6 +404,12 @@ function extractShortsFromHtml(
                 | undefined;
               if (typeof data?.label === "string") title = data.label;
             }
+
+            const creator =
+              extractRunsText(obj.longBylineText) ||
+              extractRunsText(obj.shortBylineText) ||
+              extractRunsText(obj.ownerText) ||
+              "YouTube Shorts";
 
             let isVertical = true;
             const thumbObj = rwe?.thumbnail as
@@ -385,7 +432,7 @@ function extractShortsFromHtml(
                 sourceUrl: `https://www.youtube.com/shorts/${videoId}`,
                 embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1`,
                 title: title.trim() || `${theme} Short`,
-                creatorName: "YouTube Shorts",
+                creatorName: creator.trim() || "YouTube Shorts",
                 theme,
                 language,
                 ageGroup: "6-12",
@@ -435,10 +482,11 @@ function extractShortsFromHtml(
 
 async function fetchLiveShortsForQuery(
   query: string,
+  sp: string,
   theme: string,
   language: string
 ): Promise<LiveShortItem[]> {
-  const cacheKey = `${theme}::${language}::${query}`;
+  const cacheKey = `${theme}::${language}::${query}::${sp}`;
   const cached = queryCache.get(cacheKey);
   if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
     return cached.items;
@@ -447,8 +495,9 @@ async function fetchLiveShortsForQuery(
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3200);
+    const spParam = sp ? `&sp=${sp}` : "";
     const res = await fetch(
-      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=IN`,
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=en&gl=IN${spParam}`,
       {
         signal: controller.signal,
         headers: {
@@ -494,7 +543,7 @@ export async function discoverFilteredLiveShorts(params: {
     blockRules,
     disallowedExternalIds,
     excludeIds = new Set<string>(),
-    limit = 12,
+    limit = 16,
   } = params;
 
   if (allowedPlatforms.length > 0 && !allowedPlatforms.includes("YOUTUBE")) {
@@ -508,12 +557,14 @@ export async function discoverFilteredLiveShorts(params: {
       ? allowedLanguages
       : ["ENGLISH", "MARATHI", "HINDI"];
 
-  // Build full list of all diverse queries across scheduled themes & languages
+  // Build deep pool across queries + sort modes (Relevance, View Count, Upload Date)
   const allQueryJobs: Array<{
     query: string;
+    sp: string;
     theme: string;
     language: string;
   }> = [];
+
   for (const theme of targetThemes) {
     const langMap = THEME_QUERIES[theme] ?? {
       ENGLISH: [`${theme} kids #shorts`],
@@ -521,12 +572,22 @@ export async function discoverFilteredLiveShorts(params: {
     for (const lang of targetLangs) {
       const list = langMap[lang] ?? [];
       for (const q of list) {
-        allQueryJobs.push({ query: q, theme, language: lang });
+        for (const sp of SORT_MODES) {
+          allQueryJobs.push({ query: q, sp, theme, language: lang });
+        }
       }
     }
   }
 
-  const shuffledJobs = allQueryJobs.sort(() => Math.random() - 0.5);
+  // Prefer uncached queries when user has already excluded many IDs so pagination brings fresh Shorts!
+  const uncachedFirst = [
+    ...allQueryJobs
+      .filter((j) => !queryCache.has(`${j.theme}::${j.language}::${j.query}::${j.sp}`))
+      .sort(() => Math.random() - 0.5),
+    ...allQueryJobs
+      .filter((j) => queryCache.has(`${j.theme}::${j.language}::${j.query}::${j.sp}`))
+      .sort(() => Math.random() - 0.5),
+  ];
 
   const combinedRules: ActiveBlockRule[] = [
     ...blockRules,
@@ -543,11 +604,13 @@ export async function discoverFilteredLiveShorts(params: {
   const collected: LiveShortItem[] = [];
   let safetyFilteredCount = 0;
 
-  // Query in small parallel waves (up to 3 at a time, max 2 waves) until we gather enough unseen Shorts
-  for (let offset = 0; offset < Math.min(shuffledJobs.length, 6); offset += 3) {
-    const wave = shuffledJobs.slice(offset, offset + 3);
+  // Run up to 3 waves of 3 concurrent queries (max 9 queries) until we have enough unseen Shorts
+  for (let offset = 0; offset < Math.min(uncachedFirst.length, 9); offset += 3) {
+    const wave = uncachedFirst.slice(offset, offset + 3);
     const batches = await Promise.all(
-      wave.map((j) => fetchLiveShortsForQuery(j.query, j.theme, j.language))
+      wave.map((j) =>
+        fetchLiveShortsForQuery(j.query, j.sp, j.theme, j.language)
+      )
     );
 
     for (const item of batches.flat()) {
@@ -584,7 +647,6 @@ export async function discoverFilteredLiveShorts(params: {
     if (collected.length >= limit) break;
   }
 
-  // Cap max 2 per topic & interleave so we never serve 3-5 videos of the same person in a row
   const diversified = diversifyFeedOrder(collected, 2).slice(0, limit);
   return { items: diversified, safetyFilteredCount };
 }

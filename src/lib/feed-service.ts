@@ -142,20 +142,9 @@ export async function buildKidsFeedData(params: {
     2
   );
 
-  // If caller excluded everything in catalog, allow reshuffling eligible catalog so feed never stalls empty
-  const fallbackCatalog =
-    unwatchedCatalog.length === 0 &&
-    seenCatalog.length === 0 &&
-    eligibleCatalog.length > 0 &&
-    !includeLiveDiscovery
-      ? shuffleArray(eligibleCatalog)
-      : [];
-
-  const catalogItems: FeedVideoItem[] = [
-    ...unwatchedCatalog,
-    ...seenCatalog,
-    ...fallbackCatalog,
-  ].map((v) => ({
+  // Only return genuinely unseen items when excludeIds is active so old watched clips don't replay first
+  const catalogItems: FeedVideoItem[] = [...unwatchedCatalog, ...seenCatalog].map(
+    (v) => ({
     id: v.id,
     platform: v.platform as "YOUTUBE" | "INSTAGRAM",
     externalId: v.externalId,
@@ -197,7 +186,7 @@ export async function buildKidsFeedData(params: {
       blockRules,
       disallowedExternalIds,
       excludeIds: liveExclude,
-      limit: 12,
+      limit: 16,
     });
     liveItems = discovered.items;
     liveSafetyFiltered = discovered.safetyFilteredCount;

@@ -8,6 +8,7 @@ import { runChildlySeed } from "./seed-data";
 export const ACCOUNT_COOKIE_NAME = "childly_account_session";
 export const PIN_COOKIE_NAME = "childly_parent_pin_session";
 export const DEVICE_TEST_DAY_COOKIE = "childly_test_day";
+export const RECENT_SEEN_COOKIE = "childly_recent_seen";
 
 function getSecret(): string {
   return process.env.CHILDLY_SESSION_SECRET || "childly-local-dev-secret";
@@ -119,6 +120,17 @@ export async function getDeviceTestDayFromCookies(): Promise<DayOfWeek | null> {
     return val as DayOfWeek;
   }
   return null;
+}
+
+export async function getRecentSeenFromCookies(): Promise<Set<string>> {
+  const cookieStore = await cookies();
+  const raw = cookieStore.get(RECENT_SEEN_COOKIE)?.value ?? "";
+  return new Set(
+    raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
 }
 
 export function isPinUnlockedForUser(

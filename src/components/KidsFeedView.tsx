@@ -23,13 +23,42 @@ interface KidsFeedViewProps {
   initialFeed?: KidsFeedPayload;
 }
 
+const WATCHED_STORAGE_KEY = "childly_watched_ids_v1";
+
+function readWatchedFromStorage(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(WATCHED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeWatchedToStorage(ids: string[]) {
+  if (typeof window === "undefined") return;
+  const trimmed = ids.slice(-600);
+  try {
+    window.localStorage.setItem(WATCHED_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore quota errors
+  }
+  // Sync latest 50 IDs into cookie so SSR /watch skips already-watched clips on reopen
+  const cookieIds = trimmed.slice(-50).join(",");
+  document.cookie = `childly_recent_seen=${encodeURIComponent(cookieIds)}; path=/; max-age=604800; SameSite=Lax`;
+}
+
 export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const router = useRouter();
   const [feed, setFeed] = useState<KidsFeedPayload | null>(initialFeed ?? null);
   const [videos, setVideos] = useState<FeedVideoItem[]>(
     initialFeed?.videos ?? []
   );
-  const [loading, setLoading] = useState(!initialFeed);
+  const [loading, setLoading] = useState(
+    !initialFeed || initialFeed.videos.length === 0
+  );
   const [fetchingMore, setFetchingMore] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [fallbackActive, setFallbackActive] = useState(false);
@@ -54,42 +83,19 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const pointerStartRef = useRef<{ id: number; y: number; time: number } | null>(
     null
   );
-  const seenIdsRef = useRef<Set<string>>(new Set());
+  const seenIdsRef = useRef<string[]>([]);
+  const seenSetRef = useRef<Set<string>>(new Set());
+  const videosRef = useRef<FeedVideoItem[]>(videos);
+  videosRef.current = videos;
 
-  const getSeenStorageKey = (day?: string) =>
-    `childly_seen_${day || getDayOfWeekFromDate()}`;
-
-  const markSeen = useCallback((externalId: string, day?: string) => {
+  const markSeen = useCallback((externalId: string) => {
     if (!externalId) return;
-    seenIdsRef.current.add(externalId);
-    if (typeof window !== "undefined") {
-      try {
-        window.sessionStorage.setItem(
-          getSeenStorageKey(day),
-          JSON.stringify(Array.from(seenIdsRef.current).slice(-120))
-        );
-      } catch {
-        // Ignore storage quota issues
-      }
+    if (!seenSetRef.current.has(externalId)) {
+      seenSetRef.current.add(externalId);
+      seenIdsRef.current = [...seenIdsRef.current, externalId].slice(-600);
+      writeWatchedToStorage(seenIdsRef.current);
     }
   }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const raw = window.sessionStorage.getItem(
-        getSeenStorageKey(initialFeed?.effectiveDay)
-      );
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          for (const id of parsed) seenIdsRef.current.add(String(id));
-        }
-      }
-    } catch {
-      // Ignore parse issues
-    }
-  }, [initialFeed?.effectiveDay]);
 
   const loadFeed = useCallback(
     async (backgroundMerge = false, resetSeen = false) => {
@@ -100,22 +106,22 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           typeof window !== "undefined"
             ? window.localStorage.getItem("childly_test_day")
             : null;
-        const activeDay = testDay || clientDay;
 
-        if (resetSeen && typeof window !== "undefined") {
-          seenIdsRef.current.clear();
-          window.sessionStorage.removeItem(getSeenStorageKey(activeDay));
+        if (resetSeen) {
+          seenIdsRef.current = [];
+          seenSetRef.current.clear();
+          writeWatchedToStorage([]);
         }
 
-        const excludeSet = new Set<string>(seenIdsRef.current);
+        const excludeSet = new Set<string>(seenSetRef.current);
         if (backgroundMerge) {
-          for (const v of videos) excludeSet.add(v.externalId);
+          for (const v of videosRef.current) excludeSet.add(v.externalId);
         }
 
         const qs = new URLSearchParams({ clientDay });
         if (testDay) qs.set("testDay", testDay);
         if (excludeSet.size > 0 && !resetSeen) {
-          qs.set("exclude", Array.from(excludeSet).slice(-100).join(","));
+          qs.set("exclude", Array.from(excludeSet).slice(-160).join(","));
         }
 
         const res = await fetch(`/api/feed?${qs.toString()}`, {
@@ -124,29 +130,26 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         const data: KidsFeedPayload = await res.json();
         setFeed(data);
 
-        if (
-          backgroundMerge &&
-          initialFeed &&
-          data.effectiveDay === initialFeed.effectiveDay
-        ) {
-          setVideos((prev) => {
-            const seen = new Set(prev.map((x) => x.externalId));
-            const fresh = (data.videos ?? []).filter(
-              (v) =>
-                !seen.has(v.externalId) && !seenIdsRef.current.has(v.externalId)
-            );
-            return fresh.length > 0 ? [...prev, ...fresh] : prev;
-          });
-        } else if (
-          !resetSeen &&
-          (!data.videos || data.videos.length === 0) &&
-          excludeSet.size > 0
-        ) {
-          // If every video for today was exhausted in sessionStorage, wrap cleanly once
+        const freshOnly = (data.videos ?? []).filter(
+          (v) => !seenSetRef.current.has(v.externalId)
+        );
+
+        if (backgroundMerge && videosRef.current.length > 0) {
+          if (freshOnly.length > 0) {
+            setVideos((prev) => {
+              const existing = new Set(prev.map((x) => x.externalId));
+              const toAppend = freshOnly.filter(
+                (v) => !existing.has(v.externalId)
+              );
+              return toAppend.length > 0 ? [...prev, ...toAppend] : prev;
+            });
+          }
+        } else if (!resetSeen && freshOnly.length === 0 && excludeSet.size > 0) {
+          // Only recycle if the entire theme pool has genuinely been exhausted
           await loadFeed(false, true);
           return;
         } else {
-          setVideos(data.videos ?? []);
+          setVideos(freshOnly.length > 0 ? freshOnly : data.videos ?? []);
           setCurrentIndex(0);
           setFallbackActive(false);
         }
@@ -156,12 +159,11 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         if (!backgroundMerge) setLoading(false);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [initialFeed]
+    []
   );
 
-  const fetchMoreLiveClips = useCallback(async () => {
-    if (fetchingMore || !feed?.liveDiscoveryEnabled) return;
+  const fetchMoreLiveClips = useCallback(async (): Promise<number> => {
+    if (fetchingMore || !feed?.liveDiscoveryEnabled) return 0;
     setFetchingMore(true);
     try {
       const clientDay = getDayOfWeekFromDate();
@@ -169,12 +171,13 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         typeof window !== "undefined"
           ? window.localStorage.getItem("childly_test_day")
           : null;
-      const excludeSet = new Set<string>(seenIdsRef.current);
-      for (const v of videos) excludeSet.add(v.externalId);
+
+      const excludeSet = new Set<string>(seenSetRef.current);
+      for (const v of videosRef.current) excludeSet.add(v.externalId);
 
       const qs = new URLSearchParams({
         clientDay,
-        exclude: Array.from(excludeSet).slice(-120).join(","),
+        exclude: Array.from(excludeSet).slice(-160).join(","),
       });
       if (testDay) qs.set("testDay", testDay);
 
@@ -182,32 +185,63 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         cache: "no-store",
       });
       const data: KidsFeedPayload = await res.json();
-      if (Array.isArray(data.videos) && data.videos.length > 0) {
+      const candidates = data.videos ?? [];
+      let addedCount = 0;
+
+      if (candidates.length > 0) {
         setVideos((prev) => {
-          const seen = new Set(prev.map((x) => x.externalId));
-          const fresh = data.videos.filter(
+          const existing = new Set(prev.map((x) => x.externalId));
+          const fresh = candidates.filter(
             (v) =>
-              !seen.has(v.externalId) && !seenIdsRef.current.has(v.externalId)
+              !existing.has(v.externalId) &&
+              !seenSetRef.current.has(v.externalId)
           );
+          addedCount = fresh.length;
           return fresh.length > 0 ? [...prev, ...fresh] : prev;
         });
       }
+      return addedCount;
     } catch {
-      // Ignore transient network hiccups
+      return 0;
     } finally {
       setFetchingMore(false);
     }
-  }, [fetchingMore, feed?.liveDiscoveryEnabled, videos]);
+  }, [fetchingMore, feed?.liveDiscoveryEnabled]);
 
+  // On mount: hydrate persistent localStorage watched history & immediately skip any already-watched SSR videos
   useEffect(() => {
-    // Hydrate live Shorts silently on top of SSR initialFeed (or load full feed if no SSR data)
-    loadFeed(Boolean(initialFeed && initialFeed.videos.length > 0));
-  }, [loadFeed, initialFeed]);
+    const stored = readWatchedFromStorage();
+    seenIdsRef.current = stored;
+    seenSetRef.current = new Set(stored);
 
+    const testDay = window.localStorage.getItem("childly_test_day");
+    const dayMismatch =
+      Boolean(testDay) &&
+      initialFeed?.effectiveDay &&
+      testDay !== initialFeed.effectiveDay;
+
+    const unwatchedSsr = (initialFeed?.videos ?? []).filter(
+      (v) => !seenSetRef.current.has(v.externalId)
+    );
+
+    if (dayMismatch || unwatchedSsr.length === 0) {
+      // Do NOT replay old watched videos first—fetch brand-new live Shorts immediately!
+      setVideos([]);
+      loadFeed(false);
+    } else {
+      setVideos(unwatchedSsr);
+      setLoading(false);
+      // Quietly fetch additional live Shorts behind the already-playing unwatched Short
+      loadFeed(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Pre-fetch next batch well before reaching the end (< 6 upcoming clips left)
   useEffect(() => {
     if (
       videos.length > 0 &&
-      currentIndex >= videos.length - 3 &&
+      videos.length - 1 - currentIndex < 6 &&
       feed?.liveDiscoveryEnabled
     ) {
       fetchMoreLiveClips();
@@ -220,6 +254,15 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   ]);
 
   const currentVideo = videos[currentIndex] ?? null;
+
+  // Mark the active Short as seen after 3s of viewing so closing the app mid-video won't replay it on reopen
+  useEffect(() => {
+    if (!currentVideo || loading) return;
+    const timer = setTimeout(() => {
+      markSeen(currentVideo.externalId);
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [currentVideo, loading, markSeen]);
 
   const sendYouTubeCommand = useCallback((func: string) => {
     const win = iframeRef.current?.contentWindow;
@@ -281,7 +324,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   );
 
   const commitNext = useCallback(async () => {
-    if (transitionLockRef.current || !currentVideo || videos.length === 0)
+    if (transitionLockRef.current || !currentVideo || videosRef.current.length === 0)
       return;
     transitionLockRef.current = true;
     setAnimatingPhase("exit-up");
@@ -289,7 +332,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
     await new Promise((r) => setTimeout(r, 220));
 
-    markSeen(currentVideo.externalId, feed?.effectiveDay);
+    markSeen(currentVideo.externalId);
 
     fetch("/api/watch-logs", {
       method: "POST",
@@ -308,7 +351,23 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     setFallbackActive(false);
     setIgInteractMode(false);
     setIsPaused(false);
-    setCurrentIndex((prev) => (prev + 1) % videos.length);
+
+    let nextIdx = currentIndex + 1;
+    if (nextIdx >= videosRef.current.length) {
+      // Try fetching genuinely new Shorts before ever wrapping around
+      const added = await fetchMoreLiveClips();
+      if (added > 0) {
+        nextIdx = currentIndex + 1;
+      } else {
+        // Exhausted current theme pool—fetch fresh cycle cleanly
+        await loadFeed(false, true);
+        setAnimatingPhase("idle");
+        transitionLockRef.current = false;
+        return;
+      }
+    }
+
+    setCurrentIndex(nextIdx);
     setAnimatingPhase("enter-from-bottom");
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -319,10 +378,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     setTimeout(() => {
       transitionLockRef.current = false;
     }, 320);
-  }, [currentVideo, videos.length]);
+  }, [currentVideo, currentIndex, markSeen, fetchMoreLiveClips, loadFeed]);
 
   const commitPrevious = useCallback(async () => {
-    if (transitionLockRef.current || videos.length <= 1 || currentIndex === 0) {
+    if (transitionLockRef.current || videosRef.current.length <= 1 || currentIndex === 0) {
       setDragOffsetY(0);
       return;
     }
@@ -335,7 +394,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     setFallbackActive(false);
     setIgInteractMode(false);
     setIsPaused(false);
-    setCurrentIndex((prev) => (prev - 1 + videos.length) % videos.length);
+    setCurrentIndex((prev) => Math.max(0, prev - 1));
     setAnimatingPhase("enter-from-top");
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -346,7 +405,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     setTimeout(() => {
       transitionLockRef.current = false;
     }, 320);
-  }, [videos.length, currentIndex]);
+  }, [currentIndex]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -501,13 +560,11 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
             <button
               type="button"
               onClick={() => {
-                if (currentVideo) {
-                  markSeen(currentVideo.externalId, feed?.effectiveDay);
-                }
+                if (currentVideo) markSeen(currentVideo.externalId);
                 loadFeed(false);
               }}
               disabled={loading}
-              title="Refresh Shorts & Reels"
+              title="Load fresh Shorts & Reels"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm transition hover:bg-amber-50 disabled:opacity-50"
             >
               <RefreshCw
@@ -539,7 +596,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           <div className="flex aspect-[9/16] h-[calc(100dvh-100px)] max-h-[760px] flex-col items-center justify-center rounded-[28px] border border-amber-200 bg-white p-6 text-center shadow-md">
             <RefreshCw className="mb-3 h-8 w-8 animate-spin text-amber-500" />
             <p className="text-sm font-semibold text-stone-600">
-              Loading today&apos;s feed...
+              Loading fresh Shorts...
             </p>
           </div>
         )}
@@ -683,7 +740,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                 )}
               </div>
 
-              {/* Minimal Bottom Caption Overlay (No status/language/platform pills, no swipe prompt) */}
+              {/* Minimal Bottom Caption Overlay */}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/75 via-black/35 to-transparent px-4 pb-3 pt-8 text-white">
                 <h2 className="line-clamp-2 text-sm font-bold leading-snug drop-shadow">
                   {currentVideo.title}

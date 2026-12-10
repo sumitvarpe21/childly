@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import {
   getDeviceTestDayFromCookies,
   getLoggedInAccountFromCookies,
+  getRecentSeenFromCookies,
 } from "@/lib/auth";
 import { getDayOfWeekFromDate } from "@/lib/constants";
 import { buildKidsFeedData } from "@/lib/feed-service";
@@ -15,19 +16,21 @@ export const metadata: Metadata = {
 };
 
 export default async function WatchPage() {
-  const [account, deviceTestDay] = await Promise.all([
+  const [account, deviceTestDay, recentSeenIds] = await Promise.all([
     getLoggedInAccountFromCookies(),
     getDeviceTestDayFromCookies(),
+    getRecentSeenFromCookies(),
   ]);
 
   const effectiveDay = deviceTestDay ?? getDayOfWeekFromDate();
 
-  // Server-render initial curated Shorts immediately so first paint has zero loading spinner
+  // Server-render unseen curated Shorts immediately; client hydrates live Shorts right away if all curated are already seen
   const initialFeed = await buildKidsFeedData({
     accountUserId: account?.userId ?? null,
     effectiveDay,
     isTestDayOverride: Boolean(deviceTestDay),
     includeLiveDiscovery: false,
+    excludeIds: recentSeenIds,
   });
 
   return <KidsFeedView initialFeed={initialFeed} />;
