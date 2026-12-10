@@ -51,9 +51,11 @@ export const metadata: Metadata = {
     description:
       "7-day character-building themes, blocklist rules, and distraction-free Kids Mode.",
   },
-  verification: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
-    ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
-    : undefined,
+  verification: {
+    google:
+      process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION ??
+      "vBZqw3GLaeG9SPNakovV6Ic0fCSexbXmBfeQ2n4t3ZU",
+  },
   icons: {
     icon: "/icon-512.png",
     apple: "/apple-icon.png",
