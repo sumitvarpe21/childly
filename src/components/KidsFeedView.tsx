@@ -73,15 +73,22 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Keyed iframe & YouTube onReady handshake tracking for reliable mobile playback/audio
+  // Keyed iframe & YouTube onReady / playerState handshake tracking
   const iframeMapRef = useRef<Map<string, HTMLIFrameElement>>(new Map());
   const mountAutoplayRef = useRef<Map<string, number>>(new Map());
   const readySetRef = useRef<Set<string>>(new Set());
-  const [readyIds, setReadyIds] = useState<Record<string, boolean>>({});
+  const playingSetRef = useRef<Set<string>>(new Set());
+  const prewarmedSetRef = useRef<Set<string>>(new Set());
+  const activeStartedIdRef = useRef<string | null>(null);
+  const [playingIds, setPlayingIds] = useState<Record<string, boolean>>({});
   const lastUnmuteRetryRef = useRef<Record<string, number>>({});
   const activeVideoIdRef = useRef<string | null>(null);
+  const currentIndexRef = useRef<number>(currentIndex);
+  currentIndexRef.current = currentIndex;
   const isMutedRef = useRef<boolean>(isMuted);
   isMutedRef.current = isMuted;
+  const isPausedRef = useRef<boolean>(isPaused);
+  isPausedRef.current = isPaused;
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const transitionLockRef = useRef(false);
@@ -155,7 +162,12 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         } else {
           mountAutoplayRef.current.clear();
           readySetRef.current.clear();
-          setReadyIds({});
+          playingSetRef.current.clear();
+          prewarmedSetRef.current.clear();
+          activeStartedIdRef.current = null;
+          setPlayingIds({});
+          setIsPaused(false);
+          isPausedRef.current = false;
           setVideos(freshOnly.length > 0 ? freshOnly : data.videos ?? []);
           setCurrentIndex(0);
           setFallbackActive(false);
@@ -303,7 +315,25 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     ping();
   }, []);
 
-  // Listen to YouTube IFrame postMessage events so play/unMute fires ONLY once player JS is ready
+  const maybePrewarmNextSlide = useCallback(() => {
+    const activeId = activeVideoIdRef.current;
+    // Wait until current video is actively playing so active startup never fights for hardware decoders
+    if (!activeId || !playingSetRef.current.has(activeId)) return;
+    const nextVideo = videosRef.current[currentIndexRef.current + 1];
+    if (
+      !nextVideo ||
+      nextVideo.platform !== "YOUTUBE" ||
+      !readySetRef.current.has(nextVideo.id) ||
+      prewarmedSetRef.current.has(nextVideo.id)
+    ) {
+      return;
+    }
+    prewarmedSetRef.current.add(nextVideo.id);
+    sendCommandToVideo(nextVideo.id, "mute");
+    sendCommandToVideo(nextVideo.id, "playVideo");
+  }, [sendCommandToVideo]);
+
+  // Listen to YouTube IFrame postMessage events so play/pause/unMute & pre-buffering stay exact
   useEffect(() => {
     function handleYouTubeMessage(e: MessageEvent) {
       if (typeof e.origin === "string" && !e.origin.includes("youtube")) return;
@@ -335,37 +365,54 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           const firstReady = !readySetRef.current.has(videoId);
           if (firstReady) {
             readySetRef.current.add(videoId);
-            setReadyIds((prev) =>
-              prev[videoId!] ? prev : { ...prev, [videoId!]: true }
-            );
           }
 
           if (videoId === activeVideoIdRef.current) {
-            if (firstReady || msg.event === "onReady") {
+            // Track actual PLAYING state (1) so thumbnail covers YouTube's red Play button until frames render
+            if (msg.info?.playerState === 1) {
+              if (!playingSetRef.current.has(videoId)) {
+                playingSetRef.current.add(videoId);
+                setPlayingIds((prev) =>
+                  prev[videoId!] ? prev : { ...prev, [videoId!]: true }
+                );
+              }
+              maybePrewarmNextSlide();
+            }
+
+            // Trigger initial play at most once per activation and NEVER override user pause
+            if (
+              !isPausedRef.current &&
+              activeStartedIdRef.current !== videoId &&
+              (firstReady || msg.event === "onReady")
+            ) {
+              activeStartedIdRef.current = videoId;
               sendCommandToVideo(videoId, "playVideo");
               sendCommandToVideo(
                 videoId,
                 isMutedRef.current ? "mute" : "unMute"
               );
             } else if (
+              !isPausedRef.current &&
               msg.event === "infoDelivery" &&
               msg.info?.muted === true &&
               !isMutedRef.current
             ) {
               const now = Date.now();
               const last = lastUnmuteRetryRef.current[videoId] ?? 0;
-              if (now - last > 800 && now - last < 4000) {
-                lastUnmuteRetryRef.current[videoId] = now;
-                sendCommandToVideo(videoId, "unMute");
-              } else if (last === 0) {
+              if (last === 0 || (now - last > 800 && now - last < 4000)) {
                 lastUnmuteRetryRef.current[videoId] = now;
                 sendCommandToVideo(videoId, "unMute");
               }
             }
-          } else if (firstReady || msg.event === "onReady") {
-            // Keep preloaded next iframe cleanly silent and paused until swiped into view
-            sendCommandToVideo(videoId, "mute");
-            sendCommandToVideo(videoId, "pauseVideo");
+          } else {
+            // Inactive next slide: if it just buffered frame 0 (playerState === 1), pause immediately at 0s
+            if (msg.info?.playerState === 1) {
+              sendCommandToVideo(videoId, "pauseVideo");
+              sendCommandToVideo(videoId, "seekTo", [0, true]);
+            } else if (firstReady || msg.event === "onReady") {
+              sendCommandToVideo(videoId, "mute");
+              maybePrewarmNextSlide();
+            }
           }
         }
       } catch {
@@ -375,18 +422,20 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
     window.addEventListener("message", handleYouTubeMessage);
     return () => window.removeEventListener("message", handleYouTubeMessage);
-  }, [sendCommandToVideo]);
+  }, [sendCommandToVideo, maybePrewarmNextSlide]);
 
-  // Safety fallback: ensure poster fades away even if a browser blocks YouTube postMessage
+  // Safety fallback: reveal iframe after 2.2s even if a device throttles playerState events
   useEffect(() => {
     if (!currentVideo || loading) return;
     const vid = currentVideo.id;
-    if (readyIds[vid]) return;
+    if (playingIds[vid]) return;
     const t = setTimeout(() => {
-      setReadyIds((prev) => (prev[vid] ? prev : { ...prev, [vid]: true }));
-    }, 1500);
+      playingSetRef.current.add(vid);
+      setPlayingIds((prev) => (prev[vid] ? prev : { ...prev, [vid]: true }));
+      maybePrewarmNextSlide();
+    }, 2200);
     return () => clearTimeout(t);
-  }, [currentVideo, loading, readyIds]);
+  }, [currentVideo, loading, playingIds, maybePrewarmNextSlide]);
 
   const showTapIcon = (kind: "play" | "pause") => {
     setTapFeedback(kind);
@@ -401,41 +450,51 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       return;
     }
 
-    if (isPaused) {
+    if (isPausedRef.current) {
+      isPausedRef.current = false;
+      setIsPaused(false);
+      activeStartedIdRef.current = currentVideo.id;
       sendYouTubeCommand("playVideo");
-      if (isMuted) {
+      if (isMutedRef.current) {
         sendYouTubeCommand("unMute");
         setIsMuted(false);
+        isMutedRef.current = false;
       }
-      setIsPaused(false);
       showTapIcon("play");
-    } else if (isMuted) {
+    } else if (isMutedRef.current) {
+      isMutedRef.current = false;
+      setIsMuted(false);
+      activeStartedIdRef.current = currentVideo.id;
       sendYouTubeCommand("unMute");
       sendYouTubeCommand("playVideo");
-      setIsMuted(false);
       showTapIcon("play");
     } else {
-      sendYouTubeCommand("pauseVideo");
+      isPausedRef.current = true;
       setIsPaused(true);
+      sendYouTubeCommand("pauseVideo");
       showTapIcon("pause");
     }
-  }, [currentVideo, isPaused, isMuted, sendYouTubeCommand]);
+  }, [currentVideo, sendYouTubeCommand]);
 
   const handleToggleMute = useCallback(
     (e?: React.MouseEvent) => {
       e?.stopPropagation();
       if (currentVideo?.platform !== "YOUTUBE") return;
-      if (isMuted) {
-        sendYouTubeCommand("unMute");
-        sendYouTubeCommand("playVideo");
+      if (isMutedRef.current) {
+        isMutedRef.current = false;
+        isPausedRef.current = false;
         setIsMuted(false);
         setIsPaused(false);
+        activeStartedIdRef.current = currentVideo.id;
+        sendYouTubeCommand("unMute");
+        sendYouTubeCommand("playVideo");
       } else {
-        sendYouTubeCommand("mute");
+        isMutedRef.current = true;
         setIsMuted(true);
+        sendYouTubeCommand("mute");
       }
     },
-    [currentVideo?.platform, isMuted, sendYouTubeCommand]
+    [currentVideo?.id, currentVideo?.platform, sendYouTubeCommand]
   );
 
   const commitNext = useCallback(async () => {
@@ -472,6 +531,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
     setFallbackActive(false);
     setIgInteractMode(false);
+    isPausedRef.current = false;
     setIsPaused(false);
 
     let nextIdx = currentIndex + 1;
@@ -488,11 +548,13 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
     const nextVideo = videosRef.current[nextIdx];
     activeVideoIdRef.current = nextVideo?.id ?? null;
+    activeStartedIdRef.current = null;
     setCurrentIndex(nextIdx);
 
     if (nextVideo?.platform === "YOUTUBE" && readySetRef.current.has(nextVideo.id)) {
       // Preloaded iframe is already ready: trigger play & sound synchronously inside the swipe gesture
       lastUnmuteRetryRef.current[nextVideo.id] = 0;
+      activeStartedIdRef.current = nextVideo.id;
       sendCommandToVideo(nextVideo.id, "playVideo");
       sendCommandToVideo(
         nextVideo.id,
@@ -531,16 +593,19 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
 
     setFallbackActive(false);
     setIgInteractMode(false);
+    isPausedRef.current = false;
     setIsPaused(false);
 
     const prevIdx = Math.max(0, currentIndex - 1);
     const prevVideo = videosRef.current[prevIdx];
     activeVideoIdRef.current = prevVideo?.id ?? null;
+    activeStartedIdRef.current = null;
     setCurrentIndex(prevIdx);
 
     if (prevVideo?.platform === "YOUTUBE") {
       lastUnmuteRetryRef.current[prevVideo.id] = 0;
       if (readySetRef.current.has(prevVideo.id)) {
+        activeStartedIdRef.current = prevVideo.id;
         sendCommandToVideo(prevVideo.id, "playVideo");
         sendCommandToVideo(
           prevVideo.id,
@@ -662,7 +727,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       mountAutoplayRef.current.set(video.id, isCurrentlyActive ? 1 : 0);
     }
     const autoFlag = mountAutoplayRef.current.get(video.id) ?? 0;
-    return `https://www.youtube.com/embed/${video.externalId}?enablejsapi=1&autoplay=${autoFlag}&mute=1&playsinline=1&controls=0&loop=1&playlist=${video.externalId}&rel=0&modestbranding=1`;
+    return `https://www.youtube.com/embed/${video.externalId}?enablejsapi=1&autoplay=${autoFlag}&mute=1&playsinline=1&controls=0&fs=0&iv_load_policy=3&disablekb=1&loop=1&playlist=${video.externalId}&rel=0&modestbranding=1`;
   };
 
   return (
@@ -817,7 +882,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
               {mountedSlides.map(({ video, idx }) => {
                 const isActive = idx === currentIndex;
                 const isPrevPreviewOnly = idx < currentIndex;
-                const isSlideReady = Boolean(readyIds[video.id]);
+                const isSlidePlaying = Boolean(playingIds[video.id]);
                 const relativeSlots = idx - currentIndex;
                 const slideTransform = `translate3d(0, calc(${relativeSlots * 100}% + ${dragOffsetY}px), 0)`;
                 const slideTransition = isDragging
@@ -846,7 +911,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                             alt=""
                             aria-hidden="true"
                             className={`pointer-events-none absolute inset-0 z-[15] h-full w-full object-cover transition-opacity duration-200 ${
-                              !isPrevPreviewOnly && isSlideReady
+                              !isPrevPreviewOnly && isSlidePlaying
                                 ? "opacity-0"
                                 : "opacity-100"
                             }`}
@@ -860,6 +925,8 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                               } else {
                                 iframeMapRef.current.delete(video.id);
                                 readySetRef.current.delete(video.id);
+                                playingSetRef.current.delete(video.id);
+                                prewarmedSetRef.current.delete(video.id);
                               }
                             }}
                             src={slideSrc}
@@ -876,6 +943,15 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                             }}
                           />
                         )}
+                        {isActive &&
+                          isPaused &&
+                          video.platform === "YOUTUBE" && (
+                            <div className="pointer-events-none absolute inset-0 z-[18] flex items-center justify-center bg-black/35 backdrop-blur-[2px]">
+                              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/65 text-white shadow-lg">
+                                <Play className="ml-0.5 h-7 w-7 fill-white" />
+                              </div>
+                            </div>
+                          )}
                       </>
                     ) : (
                       <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-stone-900 to-stone-800 p-6 text-center text-white">
