@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { PwaInstallBanner } from "@/components/PwaInstallBanner";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -118,6 +119,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: structuredDataJson }}
         />
         {children}
+        <PwaInstallBanner />
       </body>
     </html>
   );
