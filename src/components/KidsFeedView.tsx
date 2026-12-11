@@ -85,6 +85,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const [isPaused, setIsPaused] = useState(false);
   const [tapFeedback, setTapFeedback] = useState<"play" | "pause" | null>(null);
   const [igInteractMode, setIgInteractMode] = useState(false);
+  const [ytDirectTapMode, setYtDirectTapMode] = useState(false);
 
   // Live follow-your-finger vertical drag state
   const [dragOffsetY, setDragOffsetY] = useState(0);
@@ -100,6 +101,9 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const actualPlayerStateRef = useRef<number>(-1);
   const [isActiveVideoPlaying, setIsActiveVideoPlaying] = useState(false);
   const lastUnmuteRetryRef = useRef<number>(0);
+  const unmuteAttemptAtRef = useRef<number>(0);
+  const isInAppWebViewRef = useRef<boolean>(false);
+  const webViewAudioUnlockedRef = useRef<boolean>(false);
   const activeVideoIdRef = useRef<string | null>(null);
   const currentIndexRef = useRef<number>(currentIndex);
   currentIndexRef.current = currentIndex;
@@ -400,10 +404,16 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     []
   );
 
-  // Initialize single persistent YouTube iframe once on client
+  // Initialize single persistent YouTube iframe once on client & detect in-app WebViews (Instagram, FB, etc.)
   useEffect(() => {
-    if (typeof window !== "undefined" && !clientOrigin) {
-      setClientOrigin(window.location.origin);
+    if (typeof window !== "undefined") {
+      if (!clientOrigin) {
+        setClientOrigin(window.location.origin);
+      }
+      isInAppWebViewRef.current =
+        /instagram|fbav|fban|fb_iab|whatsapp|snapchat|line\/|; wv\)/i.test(
+          navigator.userAgent
+        );
     }
   }, [clientOrigin]);
 
@@ -445,12 +455,22 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       setIsActiveVideoPlaying(false);
       isPausedRef.current = false;
       setIsPaused(false);
+      setYtDirectTapMode(false);
       lastUnmuteRetryRef.current = 0;
+
+      // In-app WebViews (e.g., Instagram bio link) pause videos if unMute runs before iframe gesture unlock
+      const keepMuted =
+        isMutedRef.current ||
+        (isInAppWebViewRef.current && !webViewAudioUnlockedRef.current);
+      if (keepMuted && !isMutedRef.current) {
+        isMutedRef.current = true;
+        setIsMuted(true);
+      }
 
       if (loadedExternalIdRef.current === externalId) {
         if (playerReadyRef.current) {
+          sendYouTubeCommand(keepMuted ? "mute" : "unMute");
           sendYouTubeCommand("playVideo");
-          sendYouTubeCommand(isMutedRef.current ? "mute" : "unMute");
         }
         return;
       }
@@ -460,7 +480,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       if (playerReadyRef.current) {
         pendingExternalIdRef.current = null;
         sendYouTubeCommand("loadVideoById", [externalId]);
-        sendYouTubeCommand(isMutedRef.current ? "mute" : "unMute");
+        sendYouTubeCommand(keepMuted ? "mute" : "unMute");
         sendYouTubeCommand("playVideo");
       } else {
         pendingExternalIdRef.current = externalId;
@@ -498,6 +518,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           msg.event === "infoDelivery"
         ) {
           const firstReady = !playerReadyRef.current;
+          const keepMutedInitial =
+            isMutedRef.current ||
+            (isInAppWebViewRef.current && !webViewAudioUnlockedRef.current);
+
           if (firstReady) {
             playerReadyRef.current = true;
             const pendingId = pendingExternalIdRef.current;
@@ -505,12 +529,12 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
               pendingExternalIdRef.current = null;
               loadedExternalIdRef.current = pendingId;
               sendYouTubeCommand("loadVideoById", [pendingId]);
-              sendYouTubeCommand(isMutedRef.current ? "mute" : "unMute");
+              sendYouTubeCommand(keepMutedInitial ? "mute" : "unMute");
               if (!isPausedRef.current) {
                 sendYouTubeCommand("playVideo");
               }
             } else if (!isPausedRef.current) {
-              sendYouTubeCommand(isMutedRef.current ? "mute" : "unMute");
+              sendYouTubeCommand(keepMutedInitial ? "mute" : "unMute");
               sendYouTubeCommand("playVideo");
             }
           }
@@ -522,11 +546,45 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
               !loadedExternalIdRef.current ||
               incomingVid === loadedExternalIdRef.current;
 
+            if (matchesCurrent && msg.info.muted === false) {
+              webViewAudioUnlockedRef.current = true;
+              unmuteAttemptAtRef.current = 0;
+              if (isMutedRef.current) {
+                isMutedRef.current = false;
+                setIsMuted(false);
+              }
+              setYtDirectTapMode(false);
+            }
+
             if (typeof msg.info.playerState === "number" && matchesCurrent) {
               actualPlayerStateRef.current = msg.info.playerState;
+
+              // Guard against Android/Instagram WebView pausing playback when unMute is called without iframe tap
+              const justTriedUnmute =
+                unmuteAttemptAtRef.current > 0 &&
+                Date.now() - unmuteAttemptAtRef.current < 1500;
+              if (
+                justTriedUnmute &&
+                !isPausedRef.current &&
+                (msg.info.playerState === 2 || msg.info.playerState === -1)
+              ) {
+                unmuteAttemptAtRef.current = 0;
+                webViewAudioUnlockedRef.current = false;
+                isMutedRef.current = true;
+                setIsMuted(true);
+                sendYouTubeCommand("mute");
+                sendYouTubeCommand("playVideo");
+                setYtDirectTapMode(true);
+                return;
+              }
+
               if (msg.info.playerState === 1) {
                 setIsActiveVideoPlaying(true);
-                if (msg.info.muted === true && !isMutedRef.current) {
+                if (
+                  msg.info.muted === true &&
+                  !isMutedRef.current &&
+                  !isInAppWebViewRef.current
+                ) {
                   const now = Date.now();
                   if (
                     lastUnmuteRetryRef.current === 0 ||
@@ -582,11 +640,14 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       return;
     }
 
-    // If paused OR video hasn't entered PLAYING (1) yet, tapping ALWAYS plays & unmutes (never pauses a stopped video!)
+    // If paused OR video hasn't entered PLAYING (1) yet, tapping ALWAYS plays (only unmute directly if not an un-unlocked WebView)
     if (isPausedRef.current || actualPlayerStateRef.current !== 1) {
       isPausedRef.current = false;
       setIsPaused(false);
-      if (isMutedRef.current) {
+      const canUnmuteViaApi =
+        !isInAppWebViewRef.current || webViewAudioUnlockedRef.current;
+      if (isMutedRef.current && canUnmuteViaApi) {
+        unmuteAttemptAtRef.current = Date.now();
         isMutedRef.current = false;
         setIsMuted(false);
       }
@@ -597,7 +658,9 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         loadedExternalIdRef.current = currentVideo.externalId;
         sendYouTubeCommand("loadVideoById", [currentVideo.externalId]);
       }
-      sendYouTubeCommand("unMute");
+      sendYouTubeCommand(
+        isMutedRef.current || !canUnmuteViaApi ? "mute" : "unMute"
+      );
       sendYouTubeCommand("playVideo");
       showTapIcon("play");
     } else {
@@ -613,15 +676,24 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       e?.stopPropagation();
       if (currentVideo?.platform !== "YOUTUBE") return;
       if (isMutedRef.current) {
+        // In-app WebViews (Instagram/FB) block parent-frame unMute() and pause the video unless tapped inside YouTube's frame
+        if (isInAppWebViewRef.current && !webViewAudioUnlockedRef.current) {
+          setYtDirectTapMode((prev) => !prev);
+          return;
+        }
+        unmuteAttemptAtRef.current = Date.now();
         isMutedRef.current = false;
         isPausedRef.current = false;
         setIsMuted(false);
         setIsPaused(false);
+        setYtDirectTapMode(false);
         sendYouTubeCommand("unMute");
         sendYouTubeCommand("playVideo");
       } else {
+        unmuteAttemptAtRef.current = 0;
         isMutedRef.current = true;
         setIsMuted(true);
+        setYtDirectTapMode(false);
         sendYouTubeCommand("mute");
       }
     },
@@ -897,10 +969,13 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
               </button>
             )}
 
-            {igInteractMode && (
+            {(igInteractMode || ytDirectTapMode) && (
               <button
                 type="button"
-                onClick={() => setIgInteractMode(false)}
+                onClick={() => {
+                  setIgInteractMode(false);
+                  setYtDirectTapMode(false);
+                }}
                 className="flex h-8 items-center gap-1 rounded-full bg-amber-500 px-2.5 text-[11px] font-bold text-white shadow-sm"
               >
                 <Hand className="h-3.5 w-3.5" />
@@ -1106,8 +1181,19 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                   </div>
                 )}
 
+              {/* Direct-tap helper banner when an in-app browser requires tapping YouTube's speaker icon */}
+              {ytDirectTapMode &&
+                currentVideo.platform === "YOUTUBE" &&
+                !fallbackActive && (
+                  <div className="pointer-events-none absolute inset-x-0 top-14 z-30 flex justify-center px-4">
+                    <div className="rounded-full bg-stone-950/85 px-3.5 py-1.5 text-center text-[11px] font-bold text-amber-300 shadow-lg backdrop-blur-sm">
+                      Tap speaker icon on video for sound ↗
+                    </div>
+                  </div>
+                )}
+
               {/* Unobstructed Full-Screen Swipe & Tap Gesture Layer */}
-              {!igInteractMode && (
+              {!igInteractMode && !ytDirectTapMode && (
                 <div
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
