@@ -7,7 +7,7 @@ import {
   PIN_COOKIE_NAME,
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { seedScope } from "@/lib/seed-data";
+import { buildStarterSeedData } from "@/lib/seed-data";
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
 
     if (!name || name.length < 2) {
       return NextResponse.json(
-        { error: "Please enter your name." },
+        { error: "Please enter your name (at least 2 characters)." },
         { status: 400 }
       );
     }
@@ -45,7 +45,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const existing = await prisma.parentUser.findUnique({ where: { email } });
+    const existing = await prisma.parentUser.findUnique({
+      where: { email },
+      select: { id: true },
+    });
     if (existing) {
       return NextResponse.json(
         { error: "An account with this email already exists. Please log in." },
@@ -53,18 +56,44 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const user = await prisma.parentUser.create({
-      data: {
-        name,
-        email,
-        passwordHash: hashPassword(password),
-        pinCode,
-        liveDiscoveryEnabled: true,
-      },
-    });
+    const starter = buildStarterSeedData();
+    const passwordHash = hashPassword(password);
 
-    // Seed this new parent's private weekly schedule, catalog, and starter blocklist
-    await seedScope(prisma, user.id, false);
+    const createParentAtomic = () =>
+      prisma.parentUser.create({
+        data: {
+          name,
+          email,
+          passwordHash,
+          pinCode,
+          liveDiscoveryEnabled: true,
+          schedules: {
+            createMany: { data: starter.schedules },
+          },
+          videos: {
+            createMany: { data: starter.videos },
+          },
+          blockRules: {
+            createMany: { data: starter.blockRules },
+          },
+        },
+      });
+
+    let user;
+    try {
+      user = await createParentAtomic();
+    } catch (err: unknown) {
+      const code =
+        typeof err === "object" && err && "code" in err
+          ? String((err as { code?: unknown }).code)
+          : "";
+      // Retry once on transient PgBouncer / pool contention error
+      if (code === "P2024" || code === "P1001" || code === "P2028") {
+        user = await createParentAtomic();
+      } else {
+        throw err;
+      }
+    }
 
     const accountToken = createAccountSessionToken(user);
     const pinToken = createPinSessionToken(user.id);
@@ -92,10 +121,27 @@ export async function POST(req: NextRequest) {
     });
 
     return res;
-  } catch {
+  } catch (err: unknown) {
+    console.error("[api/auth/register]", err);
+    const code =
+      typeof err === "object" && err && "code" in err
+        ? String((err as { code?: unknown }).code)
+        : "";
+    if (code === "P2002") {
+      return NextResponse.json(
+        { error: "An account with this email already exists. Please log in." },
+        { status: 409 }
+      );
+    }
+    if (code === "P2024" || code === "P1001" || code === "P2028") {
+      return NextResponse.json(
+        { error: "Database connection timed out. Please try again." },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
-      { error: "Failed to create account." },
-      { status: 400 }
+      { error: "Failed to create account. Please check your details and try again." },
+      { status: 500 }
     );
   }
 }

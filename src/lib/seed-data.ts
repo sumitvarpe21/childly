@@ -422,6 +422,66 @@ export const INITIAL_SEED_VIDEOS: SeedVideoInput[] = [
   },
 ];
 
+export function buildStarterSeedData() {
+  const schedules = DAYS_OF_WEEK.map((day) => {
+    const defaults = DEFAULT_WEEKLY_MAP[day];
+    return {
+      dayOfWeek: day,
+      themes: JSON.stringify(defaults.themes),
+      allowedLanguages: JSON.stringify([...LANGUAGES]),
+      allowedPlatforms: JSON.stringify([...PLATFORMS]),
+      description: defaults.description,
+    };
+  });
+
+  const seenVideoKeys = new Set<string>();
+  const videos = INITIAL_SEED_VIDEOS.flatMap((item) => {
+    const parsed = parseVideoUrl(item.url);
+    const key = `${parsed.platform}:${parsed.externalId}`;
+    if (seenVideoKeys.has(key)) return [];
+    seenVideoKeys.add(key);
+    return [
+      {
+        platform: parsed.platform,
+        externalId: parsed.externalId,
+        sourceUrl: parsed.sourceUrl,
+        embedUrl: parsed.embedUrl,
+        title: item.title,
+        creatorName: item.creatorName,
+        theme: item.theme,
+        language: item.language,
+        ageGroup: item.ageGroup,
+        durationSeconds: item.durationSeconds,
+        approvalStatus: item.approvalStatus,
+        tags: item.tags,
+      },
+    ];
+  });
+
+  const blockRules = [
+    {
+      ruleType: "KEYWORD",
+      value: "prank",
+      reason: "Block prank Shorts/Reels from Kids Mode",
+      isActive: true,
+    },
+    {
+      ruleType: "KEYWORD",
+      value: "roast",
+      reason: "Block roast/insult humor",
+      isActive: true,
+    },
+    {
+      ruleType: "CREATOR",
+      value: "@noisypranks",
+      reason: "Unfiltered prank channel",
+      isActive: true,
+    },
+  ];
+
+  return { schedules, videos, blockRules };
+}
+
 /**
  * Seeds weekly schedules, starter Shorts, and starter blocklist rules for a specific parentId
  * (or parentId = null for the default public Kids Mode starter feed).
@@ -438,6 +498,8 @@ export async function seedScope(
     await prisma.blocklistRule.deleteMany({ where: { parentId } });
   }
 
+  const starter = buildStarterSeedData();
+
   // Weekly schedules
   const existingSchedules = await prisma.weeklySchedule.findMany({
     where: { parentId },
@@ -445,20 +507,15 @@ export async function seedScope(
   });
   const existingDays = new Set(existingSchedules.map((s) => s.dayOfWeek));
 
-  const missingDays = DAYS_OF_WEEK.filter((d) => !existingDays.has(d));
-  if (missingDays.length > 0) {
+  const missingSchedules = starter.schedules.filter(
+    (s) => !existingDays.has(s.dayOfWeek)
+  );
+  if (missingSchedules.length > 0) {
     await prisma.weeklySchedule.createMany({
-      data: missingDays.map((day) => {
-        const defaults = DEFAULT_WEEKLY_MAP[day];
-        return {
-          parentId,
-          dayOfWeek: day,
-          themes: JSON.stringify(defaults.themes),
-          allowedLanguages: JSON.stringify([...LANGUAGES]),
-          allowedPlatforms: JSON.stringify([...PLATFORMS]),
-          description: defaults.description,
-        };
-      }),
+      data: missingSchedules.map((s) => ({
+        parentId,
+        ...s,
+      })),
     });
   }
 
@@ -471,44 +528,9 @@ export async function seedScope(
     existingVideos.map((v) => `${v.platform}:${v.externalId}`)
   );
 
-  const toCreate: Array<{
-    parentId: string | null;
-    platform: string;
-    externalId: string;
-    sourceUrl: string;
-    embedUrl: string;
-    title: string;
-    creatorName: string;
-    theme: string;
-    language: string;
-    ageGroup: string;
-    durationSeconds: number;
-    approvalStatus: string;
-    tags: string;
-  }> = [];
-
-  for (const item of INITIAL_SEED_VIDEOS) {
-    const parsed = parseVideoUrl(item.url);
-    const key = `${parsed.platform}:${parsed.externalId}`;
-    if (existingKeys.has(key)) continue;
-    existingKeys.add(key);
-
-    toCreate.push({
-      parentId,
-      platform: parsed.platform,
-      externalId: parsed.externalId,
-      sourceUrl: parsed.sourceUrl,
-      embedUrl: parsed.embedUrl,
-      title: item.title,
-      creatorName: item.creatorName,
-      theme: item.theme,
-      language: item.language,
-      ageGroup: item.ageGroup,
-      durationSeconds: item.durationSeconds,
-      approvalStatus: item.approvalStatus,
-      tags: item.tags,
-    });
-  }
+  const toCreate = starter.videos
+    .filter((v) => !existingKeys.has(`${v.platform}:${v.externalId}`))
+    .map((v) => ({ parentId, ...v }));
 
   if (toCreate.length > 0) {
     await prisma.video.createMany({ data: toCreate });
@@ -520,29 +542,7 @@ export async function seedScope(
   });
   if (existingRules === 0) {
     await prisma.blocklistRule.createMany({
-      data: [
-        {
-          parentId,
-          ruleType: "KEYWORD",
-          value: "prank",
-          reason: "Block prank Shorts/Reels from Kids Mode",
-          isActive: true,
-        },
-        {
-          parentId,
-          ruleType: "KEYWORD",
-          value: "roast",
-          reason: "Block roast/insult humor",
-          isActive: true,
-        },
-        {
-          parentId,
-          ruleType: "CREATOR",
-          value: "@noisypranks",
-          reason: "Unfiltered prank channel",
-          isActive: true,
-        },
-      ],
+      data: starter.blockRules.map((r) => ({ parentId, ...r })),
     });
   }
 }

@@ -7,6 +7,7 @@ import {
   verifyAdminPassword,
   verifyAdminSessionToken,
 } from "../admin-auth";
+import { buildStarterSeedData } from "../seed-data";
 import {
   evaluateVideoEligibility,
   getEligibleVideosForDay,
@@ -223,4 +224,11 @@ test("admin auth verifies configured passcode and rejects expired or tampered to
       process.env.CHILDLY_ADMIN_PASSWORD = prevAdminPass;
     }
   }
+});
+
+test("buildStarterSeedData prepares all 7 schedules, unique videos, and starter block rules", () => {
+  const starter = buildStarterSeedData();
+  assert.equal(starter.schedules.length, 7);
+  assert.ok(starter.videos.length >= 25);
+  assert.equal(starter.blockRules.length, 3);
 });

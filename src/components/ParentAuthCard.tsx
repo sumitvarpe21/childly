@@ -27,17 +27,33 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
         mode === "login" ? "/api/auth/login" : "/api/auth/register";
       const payload =
         mode === "login"
-          ? { email, password }
-          : { name, email, password, pinCode };
+          ? { email: email.trim().toLowerCase(), password }
+          : {
+              name: name.trim(),
+              email: email.trim().toLowerCase(),
+              password,
+              pinCode: pinCode.trim() || "1234",
+            };
 
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { error?: string } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as { error?: string }) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        setError(data.error || "Authentication failed.");
+        setError(
+          data.error ||
+            (res.status >= 500
+              ? "Server took too long. Please try again in a moment."
+              : "Authentication failed.")
+        );
         return;
       }
       onSuccess();

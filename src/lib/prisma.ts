@@ -19,7 +19,10 @@ function buildServerlessDatabaseUrl(): string | undefined {
       url.searchParams.set("pgbouncer", "true");
     }
     if (!url.searchParams.has("connection_limit")) {
-      url.searchParams.set("connection_limit", "1");
+      url.searchParams.set(
+        "connection_limit",
+        url.port === "6543" ? "3" : "1"
+      );
     }
     return url.toString();
   } catch {
