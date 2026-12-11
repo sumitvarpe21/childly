@@ -24,6 +24,23 @@ interface KidsFeedViewProps {
 }
 
 const WATCHED_STORAGE_KEY = "childly_watched_ids_v1";
+const VIEWER_SESSION_STORAGE_KEY = "childly_viewer_id_v1";
+
+function getOrCreateViewerSessionKey(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const existing = window.localStorage.getItem(VIEWER_SESSION_STORAGE_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const generated =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(VIEWER_SESSION_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `v-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
 
 function readWatchedFromStorage(): string[] {
   if (typeof window === "undefined") return [];
@@ -300,6 +317,79 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     }, 3000);
     return () => clearTimeout(timer);
   }, [currentVideo, loading, markSeen]);
+
+  // Real-time viewer presence heartbeat (tracks both logged-in & guest viewers for /admin)
+  const lastPresencePingRef = useRef<number>(0);
+  const viewerKeyRef = useRef<string>("");
+
+  const sendPresenceHeartbeat = useCallback(
+    (force = false) => {
+      if (typeof window === "undefined") return;
+      const now = Date.now();
+      if (!force && now - lastPresencePingRef.current < 10000) return;
+      if (document.visibilityState === "hidden") return;
+
+      if (!viewerKeyRef.current) {
+        viewerKeyRef.current = getOrCreateViewerSessionKey();
+      }
+      if (!viewerKeyRef.current) return;
+
+      lastPresencePingRef.current = now;
+      fetch("/api/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionKey: viewerKeyRef.current,
+          currentDay: feed?.effectiveDay ?? getDayOfWeekFromDate(),
+          currentTitle: currentVideo?.title ?? "",
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    },
+    [currentVideo?.title, feed?.effectiveDay]
+  );
+
+  useEffect(() => {
+    if (loading || !currentVideo) return;
+    sendPresenceHeartbeat(lastPresencePingRef.current === 0);
+  }, [loading, currentVideo, sendPresenceHeartbeat]);
+
+  useEffect(() => {
+    if (!viewerKeyRef.current) {
+      viewerKeyRef.current = getOrCreateViewerSessionKey();
+    }
+    const interval = setInterval(() => {
+      sendPresenceHeartbeat(true);
+    }, 30000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        sendPresenceHeartbeat(true);
+      }
+    };
+
+    const onPageHide = () => {
+      if (!viewerKeyRef.current) return;
+      const payload = JSON.stringify({
+        sessionKey: viewerKeyRef.current,
+        leaving: true,
+      });
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon(
+          "/api/presence",
+          new Blob([payload], { type: "application/json" })
+        );
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", onPageHide);
+    };
+  }, [sendPresenceHeartbeat]);
 
   const sendYouTubeCommand = useCallback(
     (func: string, args: unknown[] = []) => {

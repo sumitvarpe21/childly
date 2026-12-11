@@ -11,6 +11,8 @@ export async function GET(req: NextRequest) {
   }
 
   const todayKey = getLocalDateKey();
+  const liveCutoff = new Date(Date.now() - 90 * 1000);
+  const last24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
   const [
     parents,
@@ -27,6 +29,11 @@ export async function GET(req: NextRequest) {
     globalVideos,
     livePools,
     recentWatchLogs,
+    liveSessions,
+    totalUniqueViewers,
+    totalGuestViewers,
+    totalLoggedInViewers,
+    activeTodayViewers,
   ] = await Promise.all([
     prisma.parentUser.findMany({
       orderBy: { createdAt: "desc" },
@@ -81,6 +88,20 @@ export async function GET(req: NextRequest) {
         },
       },
     }),
+    prisma.viewerSession.findMany({
+      where: { isActive: true, lastSeenAt: { gte: liveCutoff } },
+      orderBy: { lastSeenAt: "desc" },
+      take: 100,
+      include: {
+        parent: {
+          select: { name: true, email: true },
+        },
+      },
+    }),
+    prisma.viewerSession.count(),
+    prisma.viewerSession.count({ where: { isLoggedIn: false } }),
+    prisma.viewerSession.count({ where: { isLoggedIn: true } }),
+    prisma.viewerSession.count({ where: { lastSeenAt: { gte: last24h } } }),
   ]);
 
   const formattedPools = livePools.map((pool) => {
@@ -107,9 +128,19 @@ export async function GET(req: NextRequest) {
     allowedPlatforms: parseJsonStringArray(row.allowedPlatforms),
   }));
 
+  const liveLoggedIn = liveSessions.filter((s) => s.isLoggedIn).length;
+  const liveGuests = liveSessions.length - liveLoggedIn;
+
   return NextResponse.json({
     stats: {
       totalParents: parents.length,
+      liveWatchingNow: liveSessions.length,
+      liveLoggedIn,
+      liveGuests,
+      totalUniqueViewers,
+      totalGuestViewers,
+      totalLoggedInViewers,
+      activeTodayViewers,
       totalVideos,
       approvedVideos,
       pendingVideos,
@@ -120,6 +151,7 @@ export async function GET(req: NextRequest) {
       livePoolEntries: formattedPools.length,
     },
     parents,
+    liveSessions,
     globalSettings,
     globalSchedules: formattedSchedules,
     globalBlockRules,

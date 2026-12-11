@@ -20,6 +20,7 @@ model ParentUser {
   videos               Video[]
   blockRules           BlocklistRule[]
   watchLogs            WatchLog[]
+  viewerSessions       ViewerSession[]
 }
 
 model ParentSettings {
@@ -108,4 +109,22 @@ model LiveDiscoveryPool {
   cacheKey  String   @unique // e.g. "Knowledge & General Awareness::ENGLISH"
   itemsJson String   // JSON array of discovered LiveShortItem[]
   updatedAt DateTime @updatedAt
+}
+
+model ViewerSession {
+  id           String      @id @default(cuid())
+  sessionKey   String      @unique
+  parentId     String?
+  parent       ParentUser? @relation(fields: [parentId], references: [id], onDelete: SetNull)
+  isLoggedIn   Boolean     @default(false)
+  isActive     Boolean     @default(true)
+  currentDay   String      @default("")
+  currentTitle String      @default("")
+  userAgent    String      @default("")
+  firstSeenAt  DateTime    @default(now())
+  lastSeenAt   DateTime    @updatedAt
+
+  @@index([isActive, lastSeenAt])
+  @@index([lastSeenAt])
+  @@index([parentId])
 }
