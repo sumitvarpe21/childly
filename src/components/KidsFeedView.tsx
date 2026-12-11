@@ -85,7 +85,8 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const [isPaused, setIsPaused] = useState(false);
   const [tapFeedback, setTapFeedback] = useState<"play" | "pause" | null>(null);
   const [igInteractMode, setIgInteractMode] = useState(false);
-  const [ytDirectTapMode, setYtDirectTapMode] = useState(false);
+  const [inAppBrowser, setInAppBrowser] = useState(false);
+  const [showBrowserAudioHint, setShowBrowserAudioHint] = useState(false);
 
   // Live follow-your-finger vertical drag state
   const [dragOffsetY, setDragOffsetY] = useState(0);
@@ -410,10 +411,14 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       if (!clientOrigin) {
         setClientOrigin(window.location.origin);
       }
-      isInAppWebViewRef.current =
+      const detectedWebView =
         /instagram|fbav|fban|fb_iab|whatsapp|snapchat|line\/|; wv\)/i.test(
           navigator.userAgent
         );
+      isInAppWebViewRef.current = detectedWebView;
+      if (detectedWebView) {
+        setInAppBrowser(true);
+      }
     }
   }, [clientOrigin]);
 
@@ -455,7 +460,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       setIsActiveVideoPlaying(false);
       isPausedRef.current = false;
       setIsPaused(false);
-      setYtDirectTapMode(false);
       lastUnmuteRetryRef.current = 0;
 
       // In-app WebViews (e.g., Instagram bio link) pause videos if unMute runs before iframe gesture unlock
@@ -553,7 +557,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                 isMutedRef.current = false;
                 setIsMuted(false);
               }
-              setYtDirectTapMode(false);
+              setShowBrowserAudioHint(false);
             }
 
             if (typeof msg.info.playerState === "number" && matchesCurrent) {
@@ -569,12 +573,14 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                 (msg.info.playerState === 2 || msg.info.playerState === -1)
               ) {
                 unmuteAttemptAtRef.current = 0;
+                isInAppWebViewRef.current = true;
                 webViewAudioUnlockedRef.current = false;
                 isMutedRef.current = true;
                 setIsMuted(true);
+                setInAppBrowser(true);
+                setShowBrowserAudioHint(true);
                 sendYouTubeCommand("mute");
                 sendYouTubeCommand("playVideo");
-                setYtDirectTapMode(true);
                 return;
               }
 
@@ -676,9 +682,9 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       e?.stopPropagation();
       if (currentVideo?.platform !== "YOUTUBE") return;
       if (isMutedRef.current) {
-        // In-app WebViews (Instagram/FB) block parent-frame unMute() and pause the video unless tapped inside YouTube's frame
+        // In-app WebViews (Instagram/FB) block unmuting unless opened in Chrome/external browser
         if (isInAppWebViewRef.current && !webViewAudioUnlockedRef.current) {
-          setYtDirectTapMode((prev) => !prev);
+          setShowBrowserAudioHint(true);
           return;
         }
         unmuteAttemptAtRef.current = Date.now();
@@ -686,14 +692,13 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         isPausedRef.current = false;
         setIsMuted(false);
         setIsPaused(false);
-        setYtDirectTapMode(false);
+        setShowBrowserAudioHint(false);
         sendYouTubeCommand("unMute");
         sendYouTubeCommand("playVideo");
       } else {
         unmuteAttemptAtRef.current = 0;
         isMutedRef.current = true;
         setIsMuted(true);
-        setYtDirectTapMode(false);
         sendYouTubeCommand("mute");
       }
     },
@@ -969,13 +974,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
               </button>
             )}
 
-            {(igInteractMode || ytDirectTapMode) && (
+            {igInteractMode && (
               <button
                 type="button"
-                onClick={() => {
-                  setIgInteractMode(false);
-                  setYtDirectTapMode(false);
-                }}
+                onClick={() => setIgInteractMode(false)}
                 className="flex h-8 items-center gap-1 rounded-full bg-amber-500 px-2.5 text-[11px] font-bold text-white shadow-sm"
               >
                 <Hand className="h-3.5 w-3.5" />
@@ -1016,10 +1018,25 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         </div>
       </header>
 
+      {/* Open-in-Browser note when opened inside Instagram / Facebook in-app browser */}
+      {inAppBrowser && isMuted && (
+        <div className="border-b border-amber-200 bg-amber-100/90 px-3 py-1.5 text-center text-[11px] font-bold text-amber-950">
+          {showBrowserAudioHint
+            ? "Audio is blocked here — tap ⋮ (top right) → Open in Chrome / Browser for sound."
+            : "For audio, tap ⋮ (top right) → Open in Chrome / Browser."}
+        </div>
+      )}
+
       {/* Main Unlimited Swipeable Shorts & Reels Stage */}
       <main className="flex flex-1 flex-col items-center justify-center overflow-hidden px-3 py-2">
         {loading && (
-          <div className="flex aspect-[9/16] h-[calc(100dvh-154px)] max-h-[700px] w-auto max-w-full flex-col items-center justify-center rounded-[28px] border border-amber-200 bg-white p-6 text-center shadow-md">
+          <div
+            className={`flex aspect-[9/16] max-h-[700px] w-auto max-w-full flex-col items-center justify-center rounded-[28px] border border-amber-200 bg-white p-6 text-center shadow-md ${
+              inAppBrowser && isMuted
+                ? "h-[calc(100dvh-186px)]"
+                : "h-[calc(100dvh-154px)]"
+            }`}
+          >
             <RefreshCw className="mb-3 h-8 w-8 animate-spin text-amber-500" />
             <p className="text-sm font-semibold text-stone-600">
               Loading fresh Shorts...
@@ -1062,7 +1079,11 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           <div className="flex w-full max-w-[405px] flex-col items-center">
             <div
               ref={stageRef}
-              className="relative aspect-[9/16] h-[calc(100dvh-154px)] max-h-[700px] w-auto max-w-full overflow-hidden rounded-[26px] border-2 border-amber-200 bg-stone-950 shadow-2xl"
+              className={`relative aspect-[9/16] max-h-[700px] w-auto max-w-full overflow-hidden rounded-[26px] border-2 border-amber-200 bg-stone-950 shadow-2xl ${
+                inAppBrowser && isMuted
+                  ? "h-[calc(100dvh-186px)]"
+                  : "h-[calc(100dvh-154px)]"
+              }`}
             >
               {/* Persistent Audio-Unlocked YouTube Embed (Never unmounted/remounted across Shorts) */}
               {persistentYtSrc && (
@@ -1181,19 +1202,8 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                   </div>
                 )}
 
-              {/* Direct-tap helper banner when an in-app browser requires tapping YouTube's speaker icon */}
-              {ytDirectTapMode &&
-                currentVideo.platform === "YOUTUBE" &&
-                !fallbackActive && (
-                  <div className="pointer-events-none absolute inset-x-0 top-14 z-30 flex justify-center px-4">
-                    <div className="rounded-full bg-stone-950/85 px-3.5 py-1.5 text-center text-[11px] font-bold text-amber-300 shadow-lg backdrop-blur-sm">
-                      Tap speaker icon on video for sound ↗
-                    </div>
-                  </div>
-                )}
-
-              {/* Unobstructed Full-Screen Swipe & Tap Gesture Layer */}
-              {!igInteractMode && !ytDirectTapMode && (
+              {/* Unobstructed Full-Screen Swipe & Tap Gesture Layer (always locked on YouTube so clicks never open YouTube) */}
+              {!igInteractMode && (
                 <div
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
