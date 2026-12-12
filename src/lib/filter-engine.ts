@@ -75,7 +75,10 @@ export function evaluateVideoEligibility(
   const reasons: string[] = [];
   const blockedByRules: ActiveBlockRule[] = [];
 
-  // 1. Approval gate
+  // 1. Platform & Approval gate (YouTube Shorts only)
+  if (video.platform.trim().toUpperCase() !== "YOUTUBE") {
+    reasons.push(`Platform ${video.platform} is not supported (YouTube Shorts only)`);
+  }
   if (video.approvalStatus !== "APPROVED") {
     reasons.push(`Approval status is ${video.approvalStatus} (must be APPROVED)`);
   }

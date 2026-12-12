@@ -6,16 +6,16 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://www.childly.in"),
   applicationName: "childly",
   title: {
-    default: "childly — Safe, Scheduled YouTube Shorts & Reels for Kids",
+    default: "childly — Safe, Scheduled YouTube Shorts for Kids",
     template: "%s | childly",
   },
   description:
-    "childly (childly.in) gives parents intentional control over YouTube Shorts and Instagram Reels with a 7-day character-building schedule, strict blocklist filtering, and Marathi, Hindi & English themes.",
+    "childly (childly.in) gives parents intentional control over YouTube Shorts with trusted channels, a 7-day character-building schedule, strict blocklist filtering, and Marathi, Hindi & English themes.",
   keywords: [
     "childly",
     "childly.in",
     "kids youtube shorts",
-    "safe reels for kids",
+    "safe youtube shorts for kids",
     "parental control youtube shorts",
     "character building videos for kids",
     "weekly kids video schedule",
@@ -39,18 +39,18 @@ export const metadata: Metadata = {
     },
   },
   openGraph: {
-    title: "childly — Safe, Scheduled YouTube Shorts & Reels for Kids",
+    title: "childly — Safe, Scheduled YouTube Shorts for Kids",
     description:
-      "Give kids character-building YouTube Shorts & Instagram Reels on a parent-controlled weekly schedule—no open search, no unapproved feeds.",
+      "Give kids character-building YouTube Shorts from trusted channels on a parent-controlled weekly schedule—no open search, no unapproved feeds.",
     url: "https://www.childly.in",
     siteName: "childly",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "childly — Safe, Scheduled Shorts & Reels for Kids",
+    title: "childly — Safe, Scheduled YouTube Shorts for Kids",
     description:
-      "7-day character-building themes, blocklist rules, and distraction-free Kids Mode.",
+      "Trusted channels, 7-day character-building themes, blocklist rules, and distraction-free Kids Mode.",
   },
   verification: {
     google:
@@ -77,7 +77,7 @@ const structuredDataJson = JSON.stringify({
       alternateName: ["Childly", "childly.in"],
       url: "https://www.childly.in",
       description:
-        "Parent-controlled weekly schedule & strict content filtering for YouTube Shorts and Instagram Reels.",
+        "Parent-controlled weekly schedule, trusted YouTube channels, & strict content filtering for YouTube Shorts.",
     },
     {
       "@type": "WebApplication",

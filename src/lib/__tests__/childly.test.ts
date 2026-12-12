@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseVideoUrl, normalizeBlocklistValue } from "../video-url";
+import {
+  parseVideoUrl,
+  parseYouTubeChannelInput,
+  normalizeBlocklistValue,
+} from "../video-url";
+import { MAX_TRUSTED_CHANNELS } from "../youtube-channels";
 import { diversifyFeedOrder, hasDisallowedScript } from "../live-shorts";
 import {
   createAdminSessionToken,
@@ -34,16 +39,39 @@ test("parseVideoUrl normalizes YouTube Shorts, youtu.be, and embed URLs", () => 
   assert.equal(embedLink.externalId, "CBOEMcqZ4Fs");
 });
 
-test("parseVideoUrl rejects long-form YouTube /watch videos and Instagram /p/ posts", () => {
+test("parseVideoUrl rejects Instagram Reels, long-form YouTube /watch videos, and unsupported domains", () => {
   assert.throws(() => parseVideoUrl("https://www.youtube.com/watch?v=M7lc1UVf-VE"));
   assert.throws(() => parseVideoUrl("https://www.instagram.com/p/C8Post12345/"));
+  assert.throws(() => parseVideoUrl("https://www.instagram.com/reel/C8Knowledge01/?igsh=xyz"));
 });
 
-test("parseVideoUrl normalizes Instagram Reel URLs", () => {
-  const reel = parseVideoUrl("https://www.instagram.com/reel/C8Knowledge01/?igsh=xyz");
-  assert.equal(reel.platform, "INSTAGRAM");
-  assert.equal(reel.externalId, "C8Knowledge01");
-  assert.equal(reel.embedUrl, "https://www.instagram.com/reel/C8Knowledge01/embed/");
+test("parseYouTubeChannelInput normalizes handles, channel IDs, channel URLs, and Short links", () => {
+  assert.equal(MAX_TRUSTED_CHANNELS, 5);
+
+  const byHandle = parseYouTubeChannelInput("@DeepthiAcademy");
+  assert.equal(byHandle.handle, "@DeepthiAcademy");
+  assert.equal(byHandle.canonicalUrl, "https://www.youtube.com/@DeepthiAcademy");
+
+  const byUrl = parseYouTubeChannelInput("https://www.youtube.com/@SanskarStories/shorts");
+  assert.equal(byUrl.handle, "@SanskarStories");
+  assert.equal(byUrl.canonicalUrl, "https://www.youtube.com/@SanskarStories");
+
+  const byId = parseYouTubeChannelInput("https://www.youtube.com/channel/UCZ9PsiZqt2BdafGVhf5kLXg");
+  assert.equal(byId.channelId, "UCZ9PsiZqt2BdafGVhf5kLXg");
+  assert.equal(
+    byId.canonicalUrl,
+    "https://www.youtube.com/channel/UCZ9PsiZqt2BdafGVhf5kLXg"
+  );
+
+  const byShort = parseYouTubeChannelInput("https://www.youtube.com/shorts/Tf1sAMgOkJc");
+  assert.equal(byShort.kind, "shortUrl");
+  assert.equal(
+    byShort.canonicalUrl,
+    "https://www.youtube.com/shorts/Tf1sAMgOkJc"
+  );
+
+  assert.throws(() => parseYouTubeChannelInput("https://instagram.com/reel/abc123"));
+  assert.throws(() => parseYouTubeChannelInput(""));
 });
 
 test("parseVideoUrl rejects unsupported domains", () => {
@@ -59,12 +87,12 @@ test("normalizeBlocklistValue extracts external ID when given a Shorts/Reel URL"
   assert.equal(normalizeBlocklistValue("KEYWORD", "  Prank  "), "prank");
 });
 
-test("filter engine blocks unapproved, off-theme, and blocklisted Shorts/Reels", () => {
+test("filter engine blocks unapproved, non-YouTube, off-theme, and blocklisted Shorts", () => {
   const schedule: ScheduleFilterConfig = {
     dayOfWeek: "MONDAY",
     themes: JSON.stringify(["Knowledge & General Awareness"]),
     allowedLanguages: JSON.stringify(["ENGLISH", "MARATHI"]),
-    allowedPlatforms: JSON.stringify(["YOUTUBE", "INSTAGRAM"]),
+    allowedPlatforms: JSON.stringify(["YOUTUBE"]),
   };
 
   const rules: ActiveBlockRule[] = [
@@ -130,6 +158,13 @@ test("filter engine blocks unapproved, off-theme, and blocklisted Shorts/Reels",
     language: "HINDI",
   };
 
+  const instagramVideo: FilterableVideo = {
+    ...baseVideo,
+    id: "v8",
+    platform: "INSTAGRAM",
+    externalId: "igreel12345",
+  };
+
   assert.equal(evaluateVideoEligibility(baseVideo, schedule, rules).eligible, true);
   assert.equal(evaluateVideoEligibility(pendingVideo, schedule, rules).eligible, false);
   assert.equal(evaluateVideoEligibility(wrongDayVideo, schedule, rules).eligible, false);
@@ -137,6 +172,7 @@ test("filter engine blocks unapproved, off-theme, and blocklisted Shorts/Reels",
   assert.equal(evaluateVideoEligibility(creatorBlockedVideo, schedule, rules).eligible, false);
   assert.equal(evaluateVideoEligibility(idBlockedVideo, schedule, rules).eligible, false);
   assert.equal(evaluateVideoEligibility(hindiFilteredVideo, schedule, rules).eligible, false);
+  assert.equal(evaluateVideoEligibility(instagramVideo, schedule, rules).eligible, false);
 
   const eligible = getEligibleVideosForDay(
     [
@@ -147,6 +183,7 @@ test("filter engine blocks unapproved, off-theme, and blocklisted Shorts/Reels",
       creatorBlockedVideo,
       idBlockedVideo,
       hindiFilteredVideo,
+      instagramVideo,
     ],
     schedule,
     rules
@@ -238,7 +275,7 @@ test("filter engine does not false-positive block 'Life Skills' on 'kill' and bl
     dayOfWeek: "SATURDAY",
     themes: JSON.stringify(["Good Manners, Discipline & Life Skills"]),
     allowedLanguages: JSON.stringify(["MARATHI", "HINDI", "ENGLISH"]),
-    allowedPlatforms: JSON.stringify(["YOUTUBE", "INSTAGRAM"]),
+    allowedPlatforms: JSON.stringify(["YOUTUBE"]),
   };
   const safetyRules: ActiveBlockRule[] = [
     { id: "s1", ruleType: "KEYWORD", value: "kill", isActive: true },

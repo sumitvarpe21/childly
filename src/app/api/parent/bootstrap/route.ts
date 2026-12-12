@@ -1,3 +1,4 @@
+import { MAX_TRUSTED_CHANNELS } from "@/lib/youtube-channels";
 import { NextRequest, NextResponse } from "next/server";
 import { getDeviceTestDay, requireAuthenticatedParent } from "@/lib/auth";
 import {
@@ -39,22 +40,27 @@ export async function GET(req: NextRequest) {
     })
     .catch(() => {});
 
-  const [scheduleRows, videos, rules, todayLogs] = await Promise.all([
-    prisma.weeklySchedule.findMany({ where: { parentId: user.id } }),
-    prisma.video.findMany({
-      where: { parentId: user.id },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.blocklistRule.findMany({
-      where: { parentId: user.id },
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.watchLog.findMany({
-      where: { parentId: user.id, watchDate },
-      include: { video: true },
-      orderBy: { watchedAt: "desc" },
-    }),
-  ]);
+  const [scheduleRows, videos, rules, todayLogs, trustedChannels] =
+    await Promise.all([
+      prisma.weeklySchedule.findMany({ where: { parentId: user.id } }),
+      prisma.video.findMany({
+        where: { parentId: user.id },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.blocklistRule.findMany({
+        where: { parentId: user.id },
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.watchLog.findMany({
+        where: { parentId: user.id, watchDate },
+        include: { video: true },
+        orderBy: { watchedAt: "desc" },
+      }),
+      prisma.trustedChannel.findMany({
+        where: { parentId: user.id },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
 
   const byDay = new Map(scheduleRows.map((r) => [r.dayOfWeek, r]));
   const schedules = DAYS_OF_WEEK.map((day) => {
@@ -106,7 +112,7 @@ export async function GET(req: NextRequest) {
     theme: log.theme,
     watchedAt: log.watchedAt,
     video: {
-      title: log.video?.title || log.title || "Short / Reel",
+      title: log.video?.title || log.title || "YouTube Short",
       creatorName: log.video?.creatorName || log.creatorName || "Creator",
       platform: log.video?.platform || log.platform || "YOUTUBE",
       language: log.video?.language || "MULTI",
@@ -119,12 +125,15 @@ export async function GET(req: NextRequest) {
     settings: {
       dailyClipLimit: 0,
       liveDiscoveryEnabled: user.liveDiscoveryEnabled,
+      trustedChannelsOnly: user.trustedChannelsOnly,
       testDayOverride: deviceTestDay,
       effectiveDay,
       liveDay,
     },
     schedules,
     videos: annotatedVideos,
+    trustedChannels,
+    maxTrustedChannels: MAX_TRUSTED_CHANNELS,
     rules,
     watchSummary: {
       watchDate,

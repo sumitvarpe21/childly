@@ -4,22 +4,20 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   CalendarDays,
-  Film,
   ShieldBan,
   Activity,
   LogOut,
   ArrowLeft,
   Plus,
   CheckCircle2,
-  Clock,
-  Ban,
   Trash2,
   Youtube,
-  Instagram,
   SlidersHorizontal,
   RotateCcw,
   KeyRound,
   Save,
+  ShieldCheck,
+  ExternalLink,
 } from "lucide-react";
 import {
   CHARACTER_THEMES,
@@ -27,10 +25,7 @@ import {
   DAYS_OF_WEEK,
   DayOfWeek,
   LANGUAGES,
-  PLATFORMS,
 } from "@/lib/constants";
-import { evaluateVideoEligibility } from "@/lib/filter-engine";
-import { parseVideoUrl } from "@/lib/video-url";
 import { ChildlyLogo } from "./ChildlyLogo";
 import { ParentAuthCard } from "./ParentAuthCard";
 import { PinLockModal } from "./PinLockModal";
@@ -38,6 +33,7 @@ import { PinLockModal } from "./PinLockModal";
 interface SettingsData {
   dailyClipLimit: number;
   liveDiscoveryEnabled: boolean;
+  trustedChannelsOnly: boolean;
   testDayOverride: DayOfWeek | null;
   effectiveDay: DayOfWeek;
   liveDay: DayOfWeek;
@@ -53,23 +49,13 @@ interface ScheduleItem {
   description: string;
 }
 
-interface AnnotatedVideo {
+interface TrustedChannelItem {
   id: string;
-  platform: "YOUTUBE" | "INSTAGRAM";
-  externalId: string;
-  sourceUrl: string;
-  embedUrl: string;
-  title: string;
-  creatorName: string;
-  theme: string;
-  language: string;
-  ageGroup: string;
-  durationSeconds: number;
-  approvalStatus: "APPROVED" | "PENDING" | "BLOCKED";
-  tags: string;
-  eligibleToday: boolean;
-  blockedByRules: Array<{ id: string; ruleType: string; value: string }>;
-  filterReasons: string[];
+  channelId: string | null;
+  handle: string | null;
+  channelTitle: string;
+  channelUrl: string;
+  createdAt: string;
 }
 
 interface BlockRuleItem {
@@ -105,35 +91,7 @@ interface WatchSummary {
   recentLogs: WatchLogItem[];
 }
 
-type TabKey = "catalog" | "schedule" | "blocklist" | "activity";
-
-function recomputeAnnotations(
-  videoList: AnnotatedVideo[],
-  schedules: ScheduleItem[],
-  rules: BlockRuleItem[],
-  effectiveDay: DayOfWeek
-): AnnotatedVideo[] {
-  const daySch = schedules.find((s) => s.dayOfWeek === effectiveDay);
-  const scheduleCfg = daySch
-    ? {
-        dayOfWeek: daySch.dayOfWeek,
-        themes: JSON.stringify(daySch.themes),
-        allowedLanguages: JSON.stringify(daySch.allowedLanguages),
-        allowedPlatforms: JSON.stringify(daySch.allowedPlatforms),
-        description: daySch.description,
-      }
-    : null;
-
-  return videoList.map((v) => {
-    const res = evaluateVideoEligibility(v, scheduleCfg, rules);
-    return {
-      ...v,
-      eligibleToday: res.eligible,
-      blockedByRules: res.blockedByRules,
-      filterReasons: res.reasons,
-    };
-  });
-}
+type TabKey = "channels" | "schedule" | "blocklist" | "activity";
 
 export function ParentDashboardView() {
   const [authStatus, setAuthStatus] = useState<
@@ -145,7 +103,7 @@ export function ParentDashboardView() {
     email: string;
   } | null>(null);
   const [loadingData, setLoadingData] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabKey>("catalog");
+  const [activeTab, setActiveTab] = useState<TabKey>("channels");
   const [savingDay, setSavingDay] = useState<DayOfWeek | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
@@ -154,30 +112,19 @@ export function ParentDashboardView() {
   // Data state
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
-  const [videos, setVideos] = useState<AnnotatedVideo[]>([]);
+  const [trustedChannels, setTrustedChannels] = useState<TrustedChannelItem[]>(
+    []
+  );
+  const [maxTrustedChannels, setMaxTrustedChannels] = useState(5);
   const [rules, setRules] = useState<BlockRuleItem[]>([]);
   const [watchSummary, setWatchSummary] = useState<WatchSummary | null>(null);
 
   // Settings form state
   const [newPinInput, setNewPinInput] = useState("");
 
-  // Add video form state
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [title, setTitle] = useState("");
-  const [creatorName, setCreatorName] = useState("");
-  const [theme, setTheme] = useState<string>(CHARACTER_THEMES[0]);
-  const [language, setLanguage] = useState<string>("ENGLISH");
-  const [ageGroup, setAgeGroup] = useState("6-12");
-  const [tags, setTags] = useState("");
-  const [approvalStatus, setApprovalStatus] = useState<"APPROVED" | "PENDING">(
-    "APPROVED"
-  );
-
-  // Catalog filter controls
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
-  const [themeFilter, setThemeFilter] = useState<string>("ALL");
-  const [langFilter, setLangFilter] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState("");
+  // Add trusted channel form state
+  const [channelInput, setChannelInput] = useState("");
+  const [addingChannel, setAddingChannel] = useState(false);
 
   // Blocklist form state
   const [ruleType, setRuleType] = useState<"KEYWORD" | "CREATOR" | "VIDEO_ID">(
@@ -216,7 +163,8 @@ export function ParentDashboardView() {
       setParentUser(data.user ?? null);
       setSettings(data.settings);
       setSchedules(data.schedules ?? []);
-      setVideos(data.videos ?? []);
+      setTrustedChannels(data.trustedChannels ?? []);
+      setMaxTrustedChannels(data.maxTrustedChannels ?? 5);
       setRules(data.rules ?? []);
       setWatchSummary(data.watchSummary ?? null);
     } finally {
@@ -242,34 +190,6 @@ export function ParentDashboardView() {
       })
       .catch(() => setAuthStatus("unauthenticated"));
   }, [loadBootstrap]);
-
-  // Live URL preview when adding a video
-  const urlPreview = useMemo(() => {
-    if (!sourceUrl.trim()) return null;
-    try {
-      return { ok: true as const, data: parseVideoUrl(sourceUrl) };
-    } catch (err) {
-      return {
-        ok: false as const,
-        error: err instanceof Error ? err.message : "Invalid URL",
-      };
-    }
-  }, [sourceUrl]);
-
-  const filteredVideos = useMemo(() => {
-    return videos.filter((v) => {
-      if (statusFilter !== "ALL" && v.approvalStatus !== statusFilter)
-        return false;
-      if (themeFilter !== "ALL" && v.theme !== themeFilter) return false;
-      if (langFilter !== "ALL" && v.language !== langFilter) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const hay = `${v.title} ${v.creatorName} ${v.tags} ${v.theme}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [videos, statusFilter, themeFilter, langFilter, searchQuery]);
 
   async function handleLockPin() {
     await fetch("/api/auth/logout", {
@@ -308,9 +228,6 @@ export function ParentDashboardView() {
         testDayOverride: nextOverride,
         effectiveDay: nextEffective,
       });
-      setVideos((prev) =>
-        recomputeAnnotations(prev, schedules, rules, nextEffective)
-      );
       showToast(
         "ok",
         nextOverride
@@ -322,12 +239,18 @@ export function ParentDashboardView() {
 
   async function handleUpdateSettings(patch: {
     liveDiscoveryEnabled?: boolean;
+    trustedChannelsOnly?: boolean;
     newPinCode?: string;
   }) {
-    if (patch.liveDiscoveryEnabled !== undefined && settings) {
+    if (settings) {
       setSettings({
         ...settings,
-        liveDiscoveryEnabled: patch.liveDiscoveryEnabled,
+        ...(patch.liveDiscoveryEnabled !== undefined
+          ? { liveDiscoveryEnabled: patch.liveDiscoveryEnabled }
+          : {}),
+        ...(patch.trustedChannelsOnly !== undefined
+          ? { trustedChannelsOnly: patch.trustedChannelsOnly }
+          : {}),
       });
     }
     const res = await fetch("/api/settings", {
@@ -346,6 +269,7 @@ export function ParentDashboardView() {
         ? {
             ...prev,
             liveDiscoveryEnabled: data.liveDiscoveryEnabled,
+            trustedChannelsOnly: data.trustedChannelsOnly,
           }
         : data
     );
@@ -363,87 +287,46 @@ export function ParentDashboardView() {
     }
   }
 
-  async function handleAddVideo(e: React.FormEvent) {
+  async function handleAddChannel(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/videos", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        sourceUrl,
-        title,
-        creatorName,
-        theme,
-        language,
-        ageGroup,
-        tags,
-        approvalStatus,
-      }),
-    });
-    const data = await res.json();
+    if (!channelInput.trim() || addingChannel) return;
+    setAddingChannel(true);
+    try {
+      const res = await fetch("/api/channels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: channelInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Could not add YouTube channel.");
+        return;
+      }
+      setTrustedChannels((prev) => [data.channel, ...prev]);
+      setChannelInput("");
+      showToast(
+        "ok",
+        `Added ${data.channel.channelTitle} to your trusted channels.`
+      );
+    } finally {
+      setAddingChannel(false);
+    }
+  }
+
+  async function handleDeleteChannel(id: string) {
+    const prev = trustedChannels;
+    setTrustedChannels((list) => list.filter((c) => c.id !== id));
+    const res = await fetch(`/api/channels/${id}`, { method: "DELETE" });
     if (!res.ok) {
-      showToast("err", data.error || "Could not add Short / Reel.");
+      setTrustedChannels(prev);
+      showToast("err", "Failed to remove trusted channel.");
       return;
     }
-    const created: AnnotatedVideo = {
-      ...data.video,
-      eligibleToday: false,
-      blockedByRules: [],
-      filterReasons: [],
-    };
-    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
-    setVideos((prev) =>
-      recomputeAnnotations([created, ...prev], schedules, rules, effectiveDay)
-    );
-    setSourceUrl("");
-    setTitle("");
-    setCreatorName("");
-    setTags("");
-    showToast("ok", "Short / Reel added to catalog.");
-  }
-
-  async function handleVideoStatus(
-    id: string,
-    nextStatus: "APPROVED" | "PENDING" | "BLOCKED"
-  ) {
-    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
-    setVideos((prev) =>
-      recomputeAnnotations(
-        prev.map((v) =>
-          v.id === id ? { ...v, approvalStatus: nextStatus } : v
-        ),
-        schedules,
-        rules,
-        effectiveDay
-      )
-    );
-    showToast("ok", `Marked as ${nextStatus}.`);
-    const res = await fetch(`/api/videos/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ approvalStatus: nextStatus }),
-    });
-    if (!res.ok) {
-      showToast("err", "Failed to save status change.");
-      loadBootstrap();
-    }
-  }
-
-  async function handleDeleteVideo(id: string) {
-    setVideos((prev) => prev.filter((v) => v.id !== id));
-    showToast("ok", "Removed from catalog.");
-    const res = await fetch(`/api/videos/${id}`, { method: "DELETE" });
-    if (!res.ok) {
-      showToast("err", "Failed to delete item.");
-      loadBootstrap();
-    }
+    showToast("ok", "Channel removed from your trusted list.");
   }
 
   async function handleSaveScheduleDay(item: ScheduleItem) {
     setSavingDay(item.dayOfWeek);
-    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
-    setVideos((prev) =>
-      recomputeAnnotations(prev, schedules, rules, effectiveDay)
-    );
     try {
       const res = await fetch(`/api/schedules/${item.dayOfWeek}`, {
         method: "PUT",
@@ -451,7 +334,7 @@ export function ParentDashboardView() {
         body: JSON.stringify({
           themes: item.themes,
           allowedLanguages: item.allowedLanguages,
-          allowedPlatforms: item.allowedPlatforms,
+          allowedPlatforms: ["YOUTUBE"],
           dailyClipLimitOverride: item.dailyClipLimitOverride,
           description: item.description,
         }),
@@ -499,10 +382,6 @@ export function ParentDashboardView() {
     if (res.ok && data.rule) {
       const nextRules = [data.rule, ...rules];
       setRules(nextRules);
-      const effectiveDay = settings?.effectiveDay ?? "MONDAY";
-      setVideos((prev) =>
-        recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
-      );
       showToast("ok", `Blocked ${ruleTypeToAdd.toLowerCase()}: ${value}`);
     }
   }
@@ -525,10 +404,6 @@ export function ParentDashboardView() {
     }
     const nextRules = [data.rule, ...rules];
     setRules(nextRules);
-    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
-    setVideos((prev) =>
-      recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
-    );
     setRuleValue("");
     setRuleReason("");
     showToast("ok", "Blocklist rule activated.");
@@ -537,10 +412,6 @@ export function ParentDashboardView() {
   async function handleToggleBlockRule(id: string, isActive: boolean) {
     const nextRules = rules.map((r) => (r.id === id ? { ...r, isActive } : r));
     setRules(nextRules);
-    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
-    setVideos((prev) =>
-      recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
-    );
     await fetch(`/api/blocklist/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -551,10 +422,6 @@ export function ParentDashboardView() {
   async function handleDeleteBlockRule(id: string) {
     const nextRules = rules.filter((r) => r.id !== id);
     setRules(nextRules);
-    const effectiveDay = settings?.effectiveDay ?? "MONDAY";
-    setVideos((prev) =>
-      recomputeAnnotations(prev, schedules, nextRules, effectiveDay)
-    );
     showToast("ok", "Blocklist rule deleted.");
     await fetch(`/api/blocklist/${id}`, { method: "DELETE" });
   }
@@ -600,8 +467,6 @@ export function ParentDashboardView() {
     );
   }
 
-  const eligibleTodayCount = videos.filter((v) => v.eligibleToday).length;
-
   return (
     <div className="min-h-screen bg-[#FFFBF2] pb-16">
       {toast && (
@@ -644,7 +509,7 @@ export function ParentDashboardView() {
                 {settings?.testDayOverride && " (Simulated)"} •{" "}
                 {loadingData
                   ? "Loading..."
-                  : `${eligibleTodayCount} curated clips today`}
+                  : `${trustedChannels.length}/${maxTrustedChannels} trusted channels`}
               </p>
             </div>
           </div>
@@ -705,32 +570,59 @@ export function ParentDashboardView() {
               </p>
             </div>
 
-            {/* Unlimited Filtered Feed Mode */}
+            {/* YouTube Shorts Feed Mode */}
             <div className="rounded-2xl bg-emerald-50/70 p-3.5">
               <label className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-800">
-                <span>Unlimited Filtered Feed Mode</span>
+                <span>YouTube Shorts Feed Mode</span>
                 <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                   No Daily Cap
                 </span>
               </label>
               <select
-                value={settings.liveDiscoveryEnabled ? "LIVE" : "CATALOG"}
-                onChange={(e) =>
-                  handleUpdateSettings({
-                    liveDiscoveryEnabled: e.target.value === "LIVE",
-                  })
+                value={
+                  settings.trustedChannelsOnly
+                    ? "TRUSTED_ONLY"
+                    : settings.liveDiscoveryEnabled
+                      ? "LIVE"
+                      : "CATALOG"
                 }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "TRUSTED_ONLY") {
+                    handleUpdateSettings({
+                      trustedChannelsOnly: true,
+                      liveDiscoveryEnabled: true,
+                    });
+                  } else if (val === "LIVE") {
+                    handleUpdateSettings({
+                      trustedChannelsOnly: false,
+                      liveDiscoveryEnabled: true,
+                    });
+                  } else {
+                    handleUpdateSettings({
+                      trustedChannelsOnly: false,
+                      liveDiscoveryEnabled: false,
+                    });
+                  }
+                }}
                 className="w-full rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 outline-none focus:border-emerald-500"
               >
                 <option value="LIVE">
-                  Curated + Real-Time Filtered Shorts (Unlimited)
+                  Trusted Channels + Theme-Filtered Shorts (Unlimited)
+                </option>
+                <option value="TRUSTED_ONLY">
+                  Trusted Channels Only (Strict 100% Allowlist)
                 </option>
                 <option value="CATALOG">
-                  Parent-Approved Catalog Only (Unlimited)
+                  Starter Catalog Only (No Live Search)
                 </option>
               </select>
               <p className="mt-1 text-[11px] text-stone-500">
-                Filters real-time Shorts by today&apos;s theme &amp; blocklist.
+                {settings.trustedChannelsOnly
+                  ? trustedChannels.length > 0
+                    ? `Strict mode active: playing only from your ${trustedChannels.length} trusted channel(s).`
+                    : "Add at least 1 trusted channel below to activate strict channel-only playback."
+                  : "Plays Shorts from your trusted channels first, mixed with theme-filtered Shorts."}
               </p>
             </div>
 
@@ -771,9 +663,9 @@ export function ParentDashboardView() {
         <div className="mb-6 flex flex-wrap gap-2">
           {[
             {
-              key: "catalog" as const,
-              label: `Shorts & Reels (${videos.length})`,
-              icon: Film,
+              key: "channels" as const,
+              label: `Trusted Channels (${trustedChannels.length}/${maxTrustedChannels})`,
+              icon: ShieldCheck,
             },
             {
               key: "schedule" as const,
@@ -811,326 +703,148 @@ export function ParentDashboardView() {
           })}
         </div>
 
-        {/* TAB 1: SHORTS & REELS CATALOG */}
-        {activeTab === "catalog" && (
+        {/* TAB 1: TRUSTED YOUTUBE CHANNELS (UP TO 5) */}
+        {activeTab === "channels" && (
           <div className="space-y-6">
-            <form
-              onSubmit={handleAddVideo}
-              className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm"
-            >
-              <h2 className="mb-3 flex items-center gap-2 text-base font-bold text-stone-900">
-                <Plus className="h-4 w-4 text-amber-600" />
-                Add Public YouTube Short or Instagram Reel (Shorts &amp; Reels
-                Only)
-              </h2>
-
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-bold text-stone-700">
-                    Shorts / Reel URL (youtube.com/shorts/... or
-                    instagram.com/reel/... — full videos rejected)
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={sourceUrl}
-                    onChange={(e) => setSourceUrl(e.target.value)}
-                    placeholder="https://www.youtube.com/shorts/Tf1sAMgOkJc or https://www.instagram.com/reel/..."
-                    className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 outline-none focus:border-amber-500"
-                  />
-                  {urlPreview && (
-                    <p
-                      className={`mt-1 text-[11px] font-semibold ${
-                        urlPreview.ok ? "text-emerald-700" : "text-rose-600"
-                      }`}
-                    >
-                      {urlPreview.ok
-                        ? `Normalized ${urlPreview.data.platform} ID: ${urlPreview.data.externalId} → Embed: ${urlPreview.data.embedUrl}`
-                        : urlPreview.error}
-                    </p>
-                  )}
-                </div>
-
+            <div className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-stone-700">
-                    Short / Reel Title
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Sant Dnyaneshwar Moral Story"
-                    className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                  />
+                  <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
+                    <Youtube className="h-5 w-5 text-red-600" />
+                    Trusted YouTube Channels ({trustedChannels.length}/
+                    {maxTrustedChannels})
+                  </h2>
+                  <p className="mt-1 text-xs text-stone-600">
+                    Add up to {maxTrustedChannels} YouTube channels your child
+                    is allowed to watch. Paste a channel link (
+                    <code className="rounded bg-stone-100 px-1 py-0.5 text-[11px]">
+                      youtube.com/@DeepthiAcademy
+                    </code>
+                    ), a handle (
+                    <code className="rounded bg-stone-100 px-1 py-0.5 text-[11px]">
+                      @SanskarStories
+                    </code>
+                    ), or any YouTube Short link to auto-detect its channel.
+                  </p>
                 </div>
 
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-stone-700">
-                    Creator / Channel Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={creatorName}
-                    onChange={(e) => setCreatorName(e.target.value)}
-                    placeholder="e.g. @SanskarStories"
-                    className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-bold text-stone-700">
-                    Character Theme
-                  </label>
-                  <select
-                    value={theme}
-                    onChange={(e) => setTheme(e.target.value)}
-                    className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs"
-                  >
-                    {CHARACTER_THEMES.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-stone-700">
-                      Language
-                    </label>
-                    <select
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value)}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs"
-                    >
-                      {LANGUAGES.map((l) => (
-                        <option key={l} value={l}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-stone-700">
-                      Age Group
-                    </label>
-                    <input
-                      type="text"
-                      value={ageGroup}
-                      onChange={(e) => setAgeGroup(e.target.value)}
-                      className="w-full rounded-xl border border-stone-200 px-2.5 py-2 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-stone-700">
-                      Status
-                    </label>
-                    <select
-                      value={approvalStatus}
-                      onChange={(e) =>
-                        setApprovalStatus(
-                          e.target.value as "APPROVED" | "PENDING"
-                        )
-                      }
-                      className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs"
-                    >
-                      <option value="APPROVED">APPROVED</option>
-                      <option value="PENDING">PENDING</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="md:col-span-2 flex flex-wrap items-end justify-between gap-3">
-                  <div className="flex-1 min-w-[220px]">
-                    <label className="mb-1 block text-xs font-bold text-stone-700">
-                      Tags (comma-separated)
-                    </label>
-                    <input
-                      type="text"
-                      value={tags}
-                      onChange={(e) => setTags(e.target.value)}
-                      placeholder="kindness,history,marathi"
-                      className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs"
-                    />
-                  </div>
+                {settings && (
                   <button
-                    type="submit"
-                    className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-amber-600"
+                    type="button"
+                    onClick={() =>
+                      handleUpdateSettings({
+                        trustedChannelsOnly: !settings.trustedChannelsOnly,
+                      })
+                    }
+                    className={`inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-bold transition ${
+                      settings.trustedChannelsOnly
+                        ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                        : "border-stone-200 bg-stone-50 text-stone-700 hover:bg-amber-50"
+                    }`}
                   >
-                    <Plus className="h-4 w-4" />
-                    Add to Catalog
+                    <CheckCircle2 className="h-4 w-4" />
+                    {settings.trustedChannelsOnly
+                      ? "Strict Mode: Trusted Channels Only (ON)"
+                      : "Strict Mode: Trusted Channels Only (OFF)"}
                   </button>
-                </div>
+                )}
               </div>
-            </form>
 
-            {/* Filter Bar */}
-            <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-stone-200 bg-white p-3">
-              <input
-                type="text"
-                placeholder="Search title, creator, or tag..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="min-w-[180px] flex-1 rounded-xl border border-stone-200 px-3 py-2 text-xs"
-              />
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold"
+              <form
+                onSubmit={handleAddChannel}
+                className="flex flex-wrap items-center gap-2.5"
               >
-                <option value="ALL">All Statuses</option>
-                <option value="APPROVED">APPROVED</option>
-                <option value="PENDING">PENDING</option>
-                <option value="BLOCKED">BLOCKED</option>
-              </select>
-              <select
-                value={themeFilter}
-                onChange={(e) => setThemeFilter(e.target.value)}
-                className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold"
-              >
-                <option value="ALL">All Themes</option>
-                {CHARACTER_THEMES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={langFilter}
-                onChange={(e) => setLangFilter(e.target.value)}
-                className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold"
-              >
-                <option value="ALL">All Languages</option>
-                {LANGUAGES.map((l) => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
-                ))}
-              </select>
+                <input
+                  type="text"
+                  required
+                  value={channelInput}
+                  disabled={
+                    addingChannel ||
+                    trustedChannels.length >= maxTrustedChannels
+                  }
+                  onChange={(e) => setChannelInput(e.target.value)}
+                  placeholder={
+                    trustedChannels.length >= maxTrustedChannels
+                      ? `Limit of ${maxTrustedChannels} trusted channels reached — remove one to add another`
+                      : "e.g. @DeepthiAcademy or https://www.youtube.com/@DeepthiAcademy or Short URL"
+                  }
+                  className="min-w-[240px] flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 outline-none focus:border-amber-500 disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={
+                    addingChannel ||
+                    !channelInput.trim() ||
+                    trustedChannels.length >= maxTrustedChannels
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  {addingChannel
+                    ? "Verifying Channel..."
+                    : `Add Channel (${trustedChannels.length}/${maxTrustedChannels})`}
+                </button>
+              </form>
             </div>
 
-            {/* Catalog List */}
-            <div className="grid gap-3 md:grid-cols-2">
-              {filteredVideos.map((v) => (
-                <div
-                  key={v.id}
-                  className="flex flex-col justify-between rounded-3xl border border-stone-200 bg-white p-4 shadow-sm"
-                >
-                  <div>
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-bold text-stone-700">
-                          {v.platform === "YOUTUBE" ? (
-                            <Youtube className="h-3 w-3 text-red-600" />
-                          ) : (
-                            <Instagram className="h-3 w-3 text-pink-600" />
-                          )}
-                          {v.platform}
+            {trustedChannels.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-amber-300 bg-white/80 p-8 text-center">
+                <Youtube className="mx-auto mb-2.5 h-8 w-8 text-red-500" />
+                <h3 className="text-sm font-bold text-stone-900">
+                  No Trusted Channels Added Yet
+                </h3>
+                <p className="mx-auto mt-1 max-w-md text-xs text-stone-600">
+                  Add up to {maxTrustedChannels} kid-safe YouTube channels above.
+                  Until you add channels or enable Strict Mode, Kids Mode plays
+                  YouTube Shorts filtered by your weekly schedule &amp;
+                  blocklist.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {trustedChannels.map((ch) => (
+                  <div
+                    key={ch.id}
+                    className="flex items-center justify-between gap-3 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
+                          <Youtube className="h-4 w-4" />
                         </span>
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                          {v.language}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                            v.approvalStatus === "APPROVED"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : v.approvalStatus === "PENDING"
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-rose-100 text-rose-800"
-                          }`}
-                        >
-                          {v.approvalStatus}
-                        </span>
+                        <div className="min-w-0">
+                          <h3 className="truncate text-sm font-bold text-stone-900">
+                            {ch.channelTitle}
+                          </h3>
+                          <p className="truncate text-[11px] text-stone-500">
+                            {ch.handle || ch.channelId || "YouTube Channel"}
+                          </p>
+                        </div>
                       </div>
-
-                      {v.eligibleToday ? (
-                        <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                          Showing Today
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-stone-200 px-2.5 py-0.5 text-[11px] font-semibold text-stone-700">
-                          Filtered Out Today
-                        </span>
-                      )}
-                    </div>
-
-                    <h3 className="text-sm font-bold text-stone-900">
-                      {v.title}
-                    </h3>
-                    <p className="mt-0.5 text-xs text-stone-500">
-                      {v.creatorName} • {v.theme}
-                    </p>
-                    {v.tags && (
-                      <p className="mt-1 text-[11px] text-stone-400">
-                        Tags: {v.tags}
-                      </p>
-                    )}
-
-                    {!v.eligibleToday && v.filterReasons.length > 0 && (
-                      <div className="mt-2 rounded-xl bg-stone-50 p-2 text-[11px] text-stone-600">
-                        <strong>Why hidden in Kids Mode today:</strong>{" "}
-                        {v.filterReasons.join("; ")}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleVideoStatus(v.id, "APPROVED")}
-                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
-                          v.approvalStatus === "APPROVED"
-                            ? "bg-emerald-600 text-white"
-                            : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
-                        }`}
+                      <a
+                        href={ch.channelUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:underline"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Approve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleVideoStatus(v.id, "PENDING")}
-                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
-                          v.approvalStatus === "PENDING"
-                            ? "bg-amber-500 text-white"
-                            : "bg-amber-50 text-amber-700 hover:bg-amber-100"
-                        }`}
-                      >
-                        <Clock className="h-3.5 w-3.5" />
-                        Pending
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleVideoStatus(v.id, "BLOCKED")}
-                        className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
-                          v.approvalStatus === "BLOCKED"
-                            ? "bg-rose-600 text-white"
-                            : "bg-rose-50 text-rose-700 hover:bg-rose-100"
-                        }`}
-                      >
-                        <Ban className="h-3.5 w-3.5" />
-                        Block
-                      </button>
+                        <ExternalLink className="h-3 w-3" />
+                        View channel on YouTube
+                      </a>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => handleDeleteVideo(v.id)}
-                      aria-label="Delete video"
-                      className="rounded-xl p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600"
+                      onClick={() => handleDeleteChannel(ch.id)}
+                      aria-label={`Remove ${ch.channelTitle}`}
+                      className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -1238,33 +952,12 @@ export function ParentDashboardView() {
 
                     <div>
                       <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                        Platforms
+                        Platform
                       </p>
-                      <div className="flex flex-wrap gap-1">
-                        {PLATFORMS.map((p) => {
-                          const selected = sch.allowedPlatforms.includes(p);
-                          return (
-                            <button
-                              key={p}
-                              type="button"
-                              onClick={() =>
-                                toggleScheduleArrayValue(
-                                  sch.dayOfWeek,
-                                  "allowedPlatforms",
-                                  p
-                                )
-                              }
-                              className={`rounded-lg px-2 py-1 text-[11px] font-bold ${
-                                selected
-                                  ? "bg-indigo-600 text-white"
-                                  : "bg-stone-100 text-stone-500"
-                              }`}
-                            >
-                              {p}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700">
+                        <Youtube className="h-3.5 w-3.5" />
+                        YouTube Shorts Only
+                      </span>
                     </div>
                   </div>
 
@@ -1421,7 +1114,7 @@ export function ParentDashboardView() {
             <div className="grid gap-3 md:grid-cols-3">
               <div className="rounded-3xl border border-amber-200 bg-white p-4 shadow-sm">
                 <p className="text-xs font-bold text-stone-500">
-                  Shorts &amp; Reels Watched Today ({watchSummary.watchDate})
+                  Shorts Watched Today ({watchSummary.watchDate})
                 </p>
                 <p className="mt-1 text-2xl font-extrabold text-stone-900">
                   {watchSummary.clipsWatchedToday}
@@ -1457,11 +1150,11 @@ export function ParentDashboardView() {
 
             <div className="rounded-3xl border border-stone-200 bg-white p-5 shadow-sm">
               <h2 className="mb-3 text-base font-bold text-stone-900">
-                Today&apos;s Played Shorts &amp; Reels
+                Today&apos;s Played YouTube Shorts
               </h2>
               {watchSummary.todayLogs.length === 0 ? (
                 <p className="text-xs text-stone-500">
-                  No Shorts or Reels have been watched today yet.
+                  No YouTube Shorts have been watched today yet.
                 </p>
               ) : (
                 <div className="space-y-2">

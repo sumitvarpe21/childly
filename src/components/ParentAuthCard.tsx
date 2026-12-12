@@ -216,8 +216,8 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
         </form>
 
         <p className="mt-4 text-center text-[11px] leading-relaxed text-stone-500">
-          Each parent account keeps its own private Weekly Schedule, curated
-          Shorts &amp; Reels catalog, and Blocklist rules.
+          Each parent account keeps its own private Trusted YouTube Channels,
+          Weekly Schedule, and Blocklist rules.
         </p>
       </div>
     </div>

@@ -8,7 +8,6 @@ import {
   Smartphone,
   Ban,
   Youtube,
-  Instagram,
   ArrowRight,
 } from "lucide-react";
 import { ChildlyLogo } from "@/components/ChildlyLogo";
@@ -20,7 +19,7 @@ import {
 
 export const metadata: Metadata = {
   title: {
-    absolute: "childly — Safe, Scheduled YouTube Shorts & Reels for Kids",
+    absolute: "childly — Safe, Scheduled YouTube Shorts for Kids",
   },
   description:
     "childly gives parents full control over short-form videos with a 7-day character-building curriculum, PIN lock, and content blocklists in Marathi, Hindi, and English.",
@@ -61,19 +60,19 @@ export default function LandingPage() {
         <section className="mx-auto max-w-3xl text-center">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white px-3.5 py-1.5 text-xs font-bold text-amber-800 shadow-sm">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            Parent-Controlled YouTube Shorts &amp; Instagram Reels
+            Parent-Controlled YouTube Shorts
           </div>
 
           <h1 className="text-3xl font-extrabold tracking-tight text-stone-900 sm:text-5xl sm:leading-tight">
-            Intentional Short-Form Video,{" "}
+            Intentional YouTube Shorts,{" "}
             <span className="text-amber-600">Scheduled by Parents</span>
           </h1>
 
           <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-stone-600 sm:text-base">
             Replace random algorithms, crude humor, and open search with a
-            calm, day-by-day character-building feed. Every Short or Reel is
-            filtered by your weekly theme, language preferences, and blocklist
-            rules.
+            calm, day-by-day character-building feed. Pick up to 5 trusted
+            YouTube channels or let every Short be filtered by your weekly
+            theme, language preferences, and blocklist rules.
           </p>
 
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
@@ -154,11 +153,7 @@ export default function LandingPage() {
             <div className="flex items-center gap-2 text-xs font-semibold text-stone-500">
               <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1">
                 <Youtube className="h-3.5 w-3.5 text-red-600" />
-                YouTube Shorts
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1">
-                <Instagram className="h-3.5 w-3.5 text-pink-600" />
-                Instagram Reels
+                YouTube Shorts Only
               </span>
             </div>
           </div>
@@ -197,9 +192,9 @@ export default function LandingPage() {
                 What is childly (childly.in)?
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
-                childly is a parent-controlled short-form video web app for
-                YouTube Shorts and Instagram Reels that replaces open algorithmic
-                feeds with daily character-building themes.
+                childly is a parent-controlled web app for YouTube Shorts that
+                replaces open algorithmic feeds with daily character-building
+                themes and parent-picked trusted channels.
               </p>
             </div>
             <div className="rounded-2xl bg-stone-50 p-4">
@@ -207,9 +202,9 @@ export default function LandingPage() {
                 How does filtering work in Kids Mode?
               </h3>
               <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
-                Only Shorts &amp; Reels matching today&apos;s scheduled theme,
-                allowed languages, and safety rules appear—with zero open search
-                and a PIN-locked Parent Hub.
+                Only YouTube Shorts matching your trusted channels or
+                today&apos;s scheduled theme, allowed languages, and safety
+                rules appear—with zero open search and a PIN-locked Parent Hub.
               </p>
             </div>
             <div className="rounded-2xl bg-stone-50 p-4">
@@ -235,7 +230,7 @@ export default function LandingPage() {
                     name: "What is childly (childly.in)?",
                     acceptedAnswer: {
                       "@type": "Answer",
-                      text: "childly is a parent-controlled short-form video web app for YouTube Shorts and Instagram Reels that replaces open algorithmic feeds with daily character-building themes.",
+                      text: "childly is a parent-controlled web app for YouTube Shorts that replaces open algorithmic feeds with daily character-building themes and up to 5 trusted parent channels.",
                     },
                   },
                   {
@@ -243,7 +238,7 @@ export default function LandingPage() {
                     name: "How does filtering work in Kids Mode?",
                     acceptedAnswer: {
                       "@type": "Answer",
-                      text: "Only Shorts and Reels matching today's scheduled theme, allowed languages, and parent blocklists appear—with zero open search and a PIN-locked Parent Hub.",
+                      text: "Only YouTube Shorts matching today's scheduled theme or parent trusted channels, allowed languages, and parent blocklists appear—with zero open search and a PIN-locked Parent Hub.",
                     },
                   },
                   {
@@ -265,7 +260,7 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-4 text-xs text-stone-500">
           <p>
             <strong className="text-stone-800">childly</strong> (childly.in) —
-            Parent-controlled YouTube Shorts &amp; Instagram Reels for Kids.
+            Parent-controlled YouTube Shorts for Kids.
           </p>
           <nav className="flex items-center gap-4 font-semibold">
             <Link href="/watch" className="hover:text-amber-700">

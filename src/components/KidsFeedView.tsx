@@ -12,7 +12,6 @@ import {
   VolumeX,
   Play,
   Pause,
-  Hand,
 } from "lucide-react";
 import { DAY_LABELS, getDayOfWeekFromDate } from "@/lib/constants";
 import type { FeedVideoItem, KidsFeedPayload } from "@/lib/feed-service";
@@ -84,7 +83,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const [isMuted, setIsMuted] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
   const [tapFeedback, setTapFeedback] = useState<"play" | "pause" | null>(null);
-  const [igInteractMode, setIgInteractMode] = useState(false);
   const [inAppBrowser, setInAppBrowser] = useState(false);
   const [showBrowserAudioHint, setShowBrowserAudioHint] = useState(false);
 
@@ -642,11 +640,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const handleTogglePlayOrInteract = useCallback(() => {
     if (!currentVideo) return;
 
-    if (currentVideo.platform === "INSTAGRAM") {
-      setIgInteractMode(true);
-      return;
-    }
-
     // If paused OR video hasn't entered PLAYING (1) yet, tapping ALWAYS plays (only unmute directly if not an un-unlocked WebView)
     if (isPausedRef.current || actualPlayerStateRef.current !== 1) {
       isPausedRef.current = false;
@@ -735,7 +728,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     }
 
     setFallbackActive(false);
-    setIgInteractMode(false);
     isPausedRef.current = false;
     setIsPaused(false);
 
@@ -755,7 +747,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     activeVideoIdRef.current = nextVideo?.id ?? null;
     setCurrentIndex(nextIdx);
 
-    if (nextVideo?.platform === "YOUTUBE") {
+    if (nextVideo) {
       activateYouTubeVideo(nextVideo.externalId);
     } else {
       sendYouTubeCommand("pauseVideo");
@@ -789,7 +781,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     setDragOffsetY(0);
 
     setFallbackActive(false);
-    setIgInteractMode(false);
     isPausedRef.current = false;
     setIsPaused(false);
 
@@ -798,7 +789,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     activeVideoIdRef.current = prevVideo?.id ?? null;
     setCurrentIndex(prevIdx);
 
-    if (prevVideo?.platform === "YOUTUBE") {
+    if (prevVideo) {
       activateYouTubeVideo(prevVideo.externalId);
     } else {
       sendYouTubeCommand("pauseVideo");
@@ -975,17 +966,6 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
               </button>
             )}
 
-            {igInteractMode && (
-              <button
-                type="button"
-                onClick={() => setIgInteractMode(false)}
-                className="flex h-8 items-center gap-1 rounded-full bg-amber-500 px-2.5 text-[11px] font-bold text-white shadow-sm"
-              >
-                <Hand className="h-3.5 w-3.5" />
-                Swipe
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => {
@@ -993,7 +973,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                 loadFeed(false);
               }}
               disabled={loading}
-              title="Load fresh Shorts & Reels"
+              title="Load fresh Shorts"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-500 shadow-sm transition hover:bg-amber-50 disabled:opacity-50"
             >
               <RefreshCw
@@ -1028,7 +1008,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         </div>
       )}
 
-      {/* Main Unlimited Swipeable Shorts & Reels Stage */}
+      {/* Main Unlimited Swipeable Shorts Stage */}
       <main className="flex flex-1 flex-col items-center justify-center overflow-hidden px-3 py-2">
         {loading && (
           <div
@@ -1051,10 +1031,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
               <Shield className="h-7 w-7" />
             </div>
             <h2 className="text-xl font-bold text-stone-900">
-              No Shorts or Reels Match Today&apos;s Filter
+              No Shorts Match Today&apos;s Filter
             </h2>
             <p className="mt-2 text-sm text-stone-600">
-              No Shorts or Reels currently match{" "}
+              No YouTube Shorts currently match{" "}
               <strong>{dayLabel}&apos;s</strong> scheduled themes and language
               filters.
             </p>
@@ -1145,32 +1125,15 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                     }`}
                   >
                     {!(isActive && fallbackActive) ? (
-                      <>
-                        {video.platform === "YOUTUBE" ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={`https://i.ytimg.com/vi/${video.externalId}/hqdefault.jpg`}
-                            alt=""
-                            aria-hidden="true"
-                            className={`h-full w-full object-cover transition-opacity duration-200 ${
-                              hideThumbnailForActiveYt
-                                ? "opacity-0"
-                                : "opacity-100"
-                            }`}
-                          />
-                        ) : (
-                          isActive && (
-                            <iframe
-                              src={video.embedUrl}
-                              title={video.title}
-                              className="pointer-events-auto h-full w-full border-0 bg-white"
-                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                              allowFullScreen
-                              onError={() => setFallbackActive(true)}
-                            />
-                          )
-                        )}
-                      </>
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={`https://i.ytimg.com/vi/${video.externalId}/hqdefault.jpg`}
+                        alt=""
+                        aria-hidden="true"
+                        className={`h-full w-full object-cover transition-opacity duration-200 ${
+                          hideThumbnailForActiveYt ? "opacity-0" : "opacity-100"
+                        }`}
+                      />
                     ) : (
                       <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-stone-900 to-stone-800 p-6 text-center text-white">
                         <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-400">
@@ -1204,15 +1167,13 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
                 )}
 
               {/* Unobstructed Full-Screen Swipe & Tap Gesture Layer (always locked on YouTube so clicks never open YouTube) */}
-              {!igInteractMode && (
-                <div
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  onPointerCancel={handlePointerCancel}
-                  className="touch-none absolute inset-0 z-20 cursor-grab active:cursor-grabbing"
-                />
-              )}
+              <div
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerCancel}
+                className="touch-none absolute inset-0 z-20 cursor-grab active:cursor-grabbing"
+              />
 
               {/* Center Tap Play/Pause Feedback */}
               {tapFeedback && (

@@ -20,7 +20,7 @@ export interface LiveShortItem {
   isLiveDiscovered: true;
 }
 
-const DEFAULT_SAFETY_BLOCK_KEYWORDS = [
+export const DEFAULT_SAFETY_BLOCK_KEYWORDS = [
   "prank",
   "roast",
   "18+",
@@ -420,10 +420,11 @@ function extractRunsText(field: unknown): string {
   return "";
 }
 
-function extractShortsFromHtml(
+export function extractShortsFromHtml(
   html: string,
   theme: string,
-  language: string
+  language: string,
+  defaultCreatorName = "YouTube Shorts"
 ): LiveShortItem[] {
   const candidates = new Map<string, LiveShortItem>();
   const match = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
@@ -439,16 +440,27 @@ function extractShortsFromHtml(
         }
         const obj = node as Record<string, unknown>;
 
-        if (
-          obj.navigationEndpoint &&
-          typeof obj.navigationEndpoint === "object"
-        ) {
-          const nav = obj.navigationEndpoint as Record<string, unknown>;
-          const rwe = nav.reelWatchEndpoint as
-            | Record<string, unknown>
-            | undefined;
+        const nav =
+          obj.navigationEndpoint && typeof obj.navigationEndpoint === "object"
+            ? (obj.navigationEndpoint as Record<string, unknown>)
+            : undefined;
+        const onTap =
+          obj.onTap && typeof obj.onTap === "object"
+            ? (obj.onTap as Record<string, unknown>)
+            : undefined;
+        const innertube =
+          onTap?.innertubeCommand && typeof onTap.innertubeCommand === "object"
+            ? (onTap.innertubeCommand as Record<string, unknown>)
+            : undefined;
+
+        const rwe = (nav?.reelWatchEndpoint ??
+          innertube?.reelWatchEndpoint) as
+          | Record<string, unknown>
+          | undefined;
+
+        if (rwe) {
           const videoId =
-            typeof rwe?.videoId === "string" ? rwe.videoId : undefined;
+            typeof rwe.videoId === "string" ? rwe.videoId : undefined;
 
           if (videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId)) {
             let title =
@@ -464,6 +476,9 @@ function extractShortsFromHtml(
               const om = obj.overlayMetadata as Record<string, unknown>;
               const pt = om.primaryText as Record<string, unknown> | undefined;
               if (typeof pt?.content === "string") title = pt.content;
+            }
+            if (!title && typeof obj.accessibilityText === "string") {
+              title = obj.accessibilityText.replace(/,\s*[\d.,KMB]+\s*views?.*$/i, "").trim();
             }
             if (
               !title &&
@@ -481,10 +496,10 @@ function extractShortsFromHtml(
               extractRunsText(obj.longBylineText) ||
               extractRunsText(obj.shortBylineText) ||
               extractRunsText(obj.ownerText) ||
-              "YouTube Shorts";
+              defaultCreatorName;
 
             let isVertical = true;
-            const thumbObj = rwe?.thumbnail as
+            const thumbObj = rwe.thumbnail as
               | { thumbnails?: Array<{ width?: number; height?: number }> }
               | undefined;
             const firstThumb = thumbObj?.thumbnails?.[0];
@@ -504,7 +519,7 @@ function extractShortsFromHtml(
                 sourceUrl: `https://www.youtube.com/shorts/${videoId}`,
                 embedUrl: `https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1&playsinline=1`,
                 title: title.trim() || `${theme} Short`,
-                creatorName: creator.trim() || "YouTube Shorts",
+                creatorName: creator.trim() || defaultCreatorName,
                 theme,
                 language,
                 ageGroup: "6-12",

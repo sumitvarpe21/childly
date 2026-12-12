@@ -25,7 +25,7 @@ export type CharacterTheme = (typeof CHARACTER_THEMES)[number];
 export const LANGUAGES = ["MARATHI", "HINDI", "ENGLISH"] as const;
 export type Language = (typeof LANGUAGES)[number];
 
-export const PLATFORMS = ["YOUTUBE", "INSTAGRAM"] as const;
+export const PLATFORMS = ["YOUTUBE"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const APPROVAL_STATUSES = ["APPROVED", "PENDING", "BLOCKED"] as const;

@@ -409,17 +409,6 @@ export const INITIAL_SEED_VIDEOS: SeedVideoInput[] = [
     approvalStatus: "PENDING",
     tags: "volcano,experiment,pending",
   },
-  {
-    url: "https://www.instagram.com/reel/C8Filtered99/",
-    title: "Roast Battle Funny Memes Compilation",
-    creatorName: "@memerush",
-    theme: "Storytelling, Folk Tales & Culture",
-    language: "HINDI",
-    ageGroup: "8-12",
-    durationSeconds: 30,
-    approvalStatus: "APPROVED",
-    tags: "roast,memes,slang",
-  },
 ];
 
 export function buildStarterSeedData() {
@@ -462,7 +451,7 @@ export function buildStarterSeedData() {
     {
       ruleType: "KEYWORD",
       value: "prank",
-      reason: "Block prank Shorts/Reels from Kids Mode",
+      reason: "Block prank Shorts from Kids Mode",
       isActive: true,
     },
     {

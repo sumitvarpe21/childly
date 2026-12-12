@@ -14,11 +14,15 @@ import {
   discoverFilteredLiveShorts,
   diversifyFeedOrder,
 } from "./live-shorts";
+import {
+  fetchShortsForTrustedChannels,
+  StoredTrustedChannel,
+} from "./youtube-channels";
 import { prisma } from "./prisma";
 
 export interface FeedVideoItem {
   id: string;
-  platform: "YOUTUBE" | "INSTAGRAM";
+  platform: "YOUTUBE";
   externalId: string;
   sourceUrl: string;
   embedUrl: string;
@@ -36,6 +40,8 @@ export interface KidsFeedPayload {
   isTestDayOverride: boolean;
   isParentLoggedIn: boolean;
   liveDiscoveryEnabled: boolean;
+  trustedChannelsOnly: boolean;
+  trustedChannelsCount: number;
   watchDate: string;
   schedule: {
     dayOfWeek: DayOfWeek;
@@ -118,15 +124,21 @@ export async function buildKidsFeedData(params: {
 
   let activeParentId: string | null = null;
   let liveDiscoveryEnabled = true;
+  let trustedChannelsOnly = false;
 
   if (accountUserId) {
     const user = await prisma.parentUser.findUnique({
       where: { id: accountUserId },
-      select: { id: true, liveDiscoveryEnabled: true },
+      select: {
+        id: true,
+        liveDiscoveryEnabled: true,
+        trustedChannelsOnly: true,
+      },
     });
     if (user) {
       activeParentId = user.id;
       liveDiscoveryEnabled = user.liveDiscoveryEnabled;
+      trustedChannelsOnly = user.trustedChannelsOnly;
     }
   }
 
@@ -137,9 +149,10 @@ export async function buildKidsFeedData(params: {
   let blockRules: ActiveBlockRule[] = [];
   let watchedExternalToday = new Set<string>();
   let clipsWatchedToday = 0;
+  let trustedChannels: StoredTrustedChannel[] = [];
 
   if (activeParentId) {
-    const [sch, vids, rules, todayLogs] = await Promise.all([
+    const [sch, vids, rules, todayLogs, channels] = await Promise.all([
       prisma.weeklySchedule.findFirst({
         where: { parentId: activeParentId, dayOfWeek: effectiveDay },
       }),
@@ -154,10 +167,22 @@ export async function buildKidsFeedData(params: {
         where: { parentId: activeParentId, watchDate },
         orderBy: { watchedAt: "desc" },
       }),
+      prisma.trustedChannel.findMany({
+        where: { parentId: activeParentId },
+        select: {
+          id: true,
+          channelId: true,
+          handle: true,
+          channelTitle: true,
+          channelUrl: true,
+        },
+        orderBy: { createdAt: "asc" },
+      }),
     ]);
     schedule = sch;
     allVideos = vids;
     blockRules = rules;
+    trustedChannels = channels;
     clipsWatchedToday = todayLogs.length;
     watchedExternalToday = new Set(
       todayLogs
@@ -204,7 +229,7 @@ export async function buildKidsFeedData(params: {
   const catalogItems: FeedVideoItem[] = [...unwatchedCatalog, ...seenCatalog].map(
     (v) => ({
       id: v.id,
-      platform: v.platform as "YOUTUBE" | "INSTAGRAM",
+      platform: "YOUTUBE",
       externalId: v.externalId,
       sourceUrl: v.sourceUrl,
       embedUrl: v.embedUrl,
@@ -218,10 +243,41 @@ export async function buildKidsFeedData(params: {
     })
   );
 
+  const liveExclude = new Set(excludeIds);
+  for (const w of watchedExternalToday) {
+    if (w) liveExclude.add(w);
+  }
+
+  let trustedItems: FeedVideoItem[] = [];
+  if (trustedChannels.length > 0 && schedule) {
+    const allowedLanguages = parseJsonStringArray(schedule.allowedLanguages);
+    const themes = parseJsonStringArray(schedule.themes);
+    const primaryTheme = themes[0] || "Trusted Channels";
+    const fetchedTrusted = await fetchShortsForTrustedChannels({
+      channels: trustedChannels,
+      theme: primaryTheme,
+      allowedLanguages,
+      blockRules,
+      excludeIds: liveExclude,
+      limit: 20,
+    });
+    trustedItems = fetchedTrusted.map((item) => ({
+      ...item,
+      platform: "YOUTUBE",
+    }));
+  }
+
+  const strictTrustedMode = trustedChannelsOnly && trustedChannels.length > 0;
+
   let liveItems: FeedVideoItem[] = [];
   let liveSafetyFiltered = 0;
 
-  if (includeLiveDiscovery && liveDiscoveryEnabled && schedule) {
+  if (
+    !strictTrustedMode &&
+    includeLiveDiscovery &&
+    liveDiscoveryEnabled &&
+    schedule
+  ) {
     const disallowedExternalIds = new Set(
       allVideos
         .filter((v) => v.approvalStatus !== "APPROVED")
@@ -230,36 +286,42 @@ export async function buildKidsFeedData(params: {
     for (const c of catalogItems) {
       disallowedExternalIds.add(c.externalId);
     }
-
-    const liveExclude = new Set(excludeIds);
-    for (const w of watchedExternalToday) {
-      if (w) liveExclude.add(w);
+    for (const t of trustedItems) {
+      disallowedExternalIds.add(t.externalId);
     }
 
     const discovered = await discoverFilteredLiveShorts({
       themes: parseJsonStringArray(schedule.themes),
       allowedLanguages: parseJsonStringArray(schedule.allowedLanguages),
-      allowedPlatforms: parseJsonStringArray(schedule.allowedPlatforms),
+      allowedPlatforms: ["YOUTUBE"],
       schedule,
       blockRules,
       disallowedExternalIds,
       excludeIds: liveExclude,
       limit: 16,
     });
-    liveItems = discovered.items;
+    liveItems = discovered.items.map((item) => ({
+      ...item,
+      platform: "YOUTUBE",
+    }));
     liveSafetyFiltered = discovered.safetyFilteredCount;
   }
 
-  const interleaved = diversifyFeedOrder([
-    ...catalogItems,
-    ...shuffleArray(liveItems),
-  ]);
+  const interleaved = strictTrustedMode
+    ? diversifyFeedOrder(trustedItems)
+    : diversifyFeedOrder([
+        ...trustedItems,
+        ...catalogItems,
+        ...shuffleArray(liveItems),
+      ]);
 
   return {
     effectiveDay,
     isTestDayOverride,
     isParentLoggedIn: Boolean(activeParentId),
     liveDiscoveryEnabled,
+    trustedChannelsOnly: strictTrustedMode,
+    trustedChannelsCount: trustedChannels.length,
     watchDate,
     schedule: schedule
       ? {

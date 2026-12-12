@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 export const runtime = "edge";
-export const alt = "childly — Safe, Scheduled YouTube Shorts & Reels for Kids";
+export const alt = "childly — Safe, Scheduled YouTube Shorts for Kids";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -62,7 +62,7 @@ export default function OpenGraphImage() {
               letterSpacing: "-0.02em",
             }}
           >
-            Intentional YouTube Shorts &amp; Reels, Scheduled by Parents
+            Intentional YouTube Shorts, Scheduled by Parents
           </div>
           <div
             style={{

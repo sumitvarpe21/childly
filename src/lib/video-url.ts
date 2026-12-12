@@ -8,13 +8,13 @@ export interface ParsedVideoUrl {
 }
 
 /**
- * Normalizes public YouTube Shorts and Instagram Reels URLs ONLY.
- * Long-form YouTube videos (/watch?v=...) and regular Instagram posts (/p/...) are rejected.
+ * Normalizes public YouTube Shorts URLs ONLY.
+ * Long-form YouTube videos (/watch?v=...) and Instagram links are rejected.
  */
 export function parseVideoUrl(input: string): ParsedVideoUrl {
   const trimmed = input.trim();
   if (!trimmed) {
-    throw new Error("Please provide a YouTube Shorts or Instagram Reel URL.");
+    throw new Error("Please provide a YouTube Shorts URL.");
   }
 
   let url: URL;
@@ -24,13 +24,12 @@ export function parseVideoUrl(input: string): ParsedVideoUrl {
       : `https://${trimmed}`;
     url = new URL(withProtocol);
   } catch {
-    throw new Error("Invalid URL format. Paste a YouTube Short or Instagram Reel link.");
+    throw new Error("Invalid URL format. Paste a YouTube Shorts link.");
   }
 
   const host = url.hostname.replace(/^www\./i, "").toLowerCase();
   const pathSegments = url.pathname.split("/").filter(Boolean);
 
-  // YouTube Shorts ONLY: youtube.com/shorts/{id}, m.youtube.com/shorts/{id}, youtu.be/{id}, youtube.com/embed/{id}
   if (
     host === "youtube.com" ||
     host === "m.youtube.com" ||
@@ -39,7 +38,7 @@ export function parseVideoUrl(input: string): ParsedVideoUrl {
   ) {
     if (pathSegments[0] === "watch" || url.searchParams.has("v")) {
       throw new Error(
-        "Long-form YouTube videos (/watch?v=...) are not allowed. Childly supports YouTube Shorts and Instagram Reels only."
+        "Long-form YouTube videos (/watch?v=...) are not allowed. Childly supports YouTube Shorts only."
       );
     }
 
@@ -53,7 +52,6 @@ export function parseVideoUrl(input: string): ParsedVideoUrl {
       videoId = pathSegments[1];
     }
 
-    // Sanitize YouTube ID (usually 11 chars of [A-Za-z0-9_-])
     videoId = videoId.replace(/[^A-Za-z0-9_-]/g, "");
     if (!videoId || videoId.length < 6) {
       throw new Error(
@@ -69,40 +67,122 @@ export function parseVideoUrl(input: string): ParsedVideoUrl {
     };
   }
 
-  // Instagram Reels ONLY: instagram.com/reel/{shortcode}, instagram.com/reels/{shortcode}
-  if (host === "instagram.com" || host === "m.instagram.com") {
-    if (pathSegments[0] === "p") {
-      throw new Error(
-        "Regular Instagram posts (/p/...) are not allowed. Childly supports Instagram Reels (/reel/...) only."
-      );
-    }
+  throw new Error(
+    "Only public YouTube Shorts (youtube.com/shorts/..., youtu.be/...) are supported."
+  );
+}
 
-    let shortcode = "";
+export interface ParsedYouTubeChannelInput {
+  kind: "handle" | "channelId" | "custom" | "shortUrl";
+  canonicalUrl: string;
+  handle: string | null;
+  channelId: string | null;
+}
 
-    if (
-      (pathSegments[0] === "reel" || pathSegments[0] === "reels") &&
-      pathSegments[1]
-    ) {
-      shortcode = pathSegments[1];
-    }
+/**
+ * Parses a YouTube channel URL, @handle, UC... channel ID, or YouTube Shorts link
+ * so parents can easily add up to 5 trusted channels.
+ */
+export function parseYouTubeChannelInput(
+  raw: string
+): ParsedYouTubeChannelInput {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error(
+      "Paste a YouTube channel link (e.g. youtube.com/@Channel) or @handle."
+    );
+  }
 
-    shortcode = shortcode.replace(/[^A-Za-z0-9_-]/g, "");
-    if (!shortcode || shortcode.length < 5) {
-      throw new Error(
-        "Could not extract a valid Instagram Reel shortcode. Use an instagram.com/reel/... link."
-      );
-    }
-
+  // Plain @handle input
+  if (/^@[A-Za-z0-9._-]{2,50}$/.test(trimmed)) {
+    const handle = trimmed;
     return {
-      platform: "INSTAGRAM",
-      externalId: shortcode,
-      sourceUrl: `https://www.instagram.com/reel/${shortcode}/`,
-      embedUrl: `https://www.instagram.com/reel/${shortcode}/embed/`,
+      kind: "handle",
+      canonicalUrl: `https://www.youtube.com/${handle}`,
+      handle,
+      channelId: null,
+    };
+  }
+
+  // Plain UC... channel ID
+  if (/^UC[A-Za-z0-9_-]{20,}$/.test(trimmed)) {
+    return {
+      kind: "channelId",
+      canonicalUrl: `https://www.youtube.com/channel/${trimmed}`,
+      handle: null,
+      channelId: trimmed,
+    };
+  }
+
+  let url: URL;
+  try {
+    const withProtocol = /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    url = new URL(withProtocol);
+  } catch {
+    throw new Error(
+      "Invalid format. Enter a @handle or YouTube channel URL (e.g. youtube.com/@Channel)."
+    );
+  }
+
+  const host = url.hostname.replace(/^www\./i, "").toLowerCase();
+  if (
+    host !== "youtube.com" &&
+    host !== "m.youtube.com" &&
+    host !== "youtu.be"
+  ) {
+    throw new Error("Only YouTube channel URLs or @handles are supported.");
+  }
+
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length === 0) {
+    throw new Error("Paste a specific YouTube channel URL or @handle.");
+  }
+
+  if (segments[0].startsWith("@")) {
+    const handle = segments[0];
+    return {
+      kind: "handle",
+      canonicalUrl: `https://www.youtube.com/${handle}`,
+      handle,
+      channelId: null,
+    };
+  }
+
+  if (segments[0] === "channel" && segments[1]?.startsWith("UC")) {
+    return {
+      kind: "channelId",
+      canonicalUrl: `https://www.youtube.com/channel/${segments[1]}`,
+      handle: null,
+      channelId: segments[1],
+    };
+  }
+
+  if ((segments[0] === "c" || segments[0] === "user") && segments[1]) {
+    return {
+      kind: "custom",
+      canonicalUrl: `https://www.youtube.com/${segments[0]}/${segments[1]}`,
+      handle: null,
+      channelId: null,
+    };
+  }
+
+  if (
+    (segments[0] === "shorts" && segments[1]) ||
+    (host === "youtu.be" && segments[0])
+  ) {
+    const vid = host === "youtu.be" ? segments[0] : segments[1];
+    return {
+      kind: "shortUrl",
+      canonicalUrl: `https://www.youtube.com/shorts/${vid}`,
+      handle: null,
+      channelId: null,
     };
   }
 
   throw new Error(
-    "Only public YouTube Shorts (youtube.com/shorts/..., youtu.be/...) and Instagram Reels (instagram.com/reel/...) are supported."
+    "Could not detect a YouTube channel. Use youtube.com/@handle, youtube.com/channel/UC..., or a Short URL."
   );
 }
 
@@ -115,11 +195,7 @@ export function normalizeBlocklistValue(
 ): string {
   const trimmed = rawValue.trim();
   if (ruleType === "VIDEO_ID") {
-    if (
-      trimmed.includes("youtube.com") ||
-      trimmed.includes("youtu.be") ||
-      trimmed.includes("instagram.com")
-    ) {
+    if (trimmed.includes("youtube.com") || trimmed.includes("youtu.be")) {
       try {
         return parseVideoUrl(trimmed).externalId;
       } catch {

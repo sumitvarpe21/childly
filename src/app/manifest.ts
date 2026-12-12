@@ -3,10 +3,10 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "childly — Intentional Short-Form Video for Kids",
+    name: "childly — Safe Scheduled YouTube Shorts for Kids",
     short_name: "childly",
     description:
-      "Parent-controlled weekly schedule & strict content filtering for YouTube Shorts and Instagram Reels.",
+      "Parent-controlled weekly schedule & strict content filtering for YouTube Shorts.",
     start_url: "/watch",
     scope: "/",
     display: "standalone",

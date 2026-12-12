@@ -15,17 +15,22 @@ export async function GET(req: NextRequest) {
   const deviceTestDay = getDeviceTestDay(req);
 
   let liveDiscoveryEnabled = true;
+  let trustedChannelsOnly = false;
   if (account) {
     const user = await prisma.parentUser.findUnique({
       where: { id: account.userId },
-      select: { liveDiscoveryEnabled: true },
+      select: { liveDiscoveryEnabled: true, trustedChannelsOnly: true },
     });
-    if (user) liveDiscoveryEnabled = user.liveDiscoveryEnabled;
+    if (user) {
+      liveDiscoveryEnabled = user.liveDiscoveryEnabled;
+      trustedChannelsOnly = user.trustedChannelsOnly;
+    }
   }
 
   return NextResponse.json({
     dailyClipLimit: 0,
     liveDiscoveryEnabled,
+    trustedChannelsOnly,
     testDayOverride: deviceTestDay,
     effectiveDay: deviceTestDay ?? liveDay,
     liveDay,
@@ -45,11 +50,16 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const updates: {
       liveDiscoveryEnabled?: boolean;
+      trustedChannelsOnly?: boolean;
       pinCode?: string;
     } = {};
 
     if (body.liveDiscoveryEnabled !== undefined) {
       updates.liveDiscoveryEnabled = Boolean(body.liveDiscoveryEnabled);
+    }
+
+    if (body.trustedChannelsOnly !== undefined) {
+      updates.trustedChannelsOnly = Boolean(body.trustedChannelsOnly);
     }
 
     if (body.newPinCode !== undefined && body.newPinCode !== "") {
@@ -73,6 +83,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({
       dailyClipLimit: 0,
       liveDiscoveryEnabled: updated.liveDiscoveryEnabled,
+      trustedChannelsOnly: updated.trustedChannelsOnly,
       testDayOverride: deviceTestDay,
       effectiveDay: deviceTestDay ?? liveDay,
       liveDay,

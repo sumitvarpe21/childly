@@ -1112,8 +1112,8 @@ export function AdminDashboardView() {
                 Global Blocklist Shield (Guest Demo Feed)
               </h2>
               <p className="mt-1 text-xs text-stone-500">
-                Add keywords, creators, or Shorts/Reel URLs to block across the
-                default public catalog.
+                Add keywords, creators, or YouTube Short URLs to block across
+                the default public catalog.
               </p>
 
               <form
@@ -1237,7 +1237,7 @@ export function AdminDashboardView() {
                 Global Starter Catalog ({data?.globalVideos.length ?? 0})
               </h2>
               <p className="mt-1 text-xs text-stone-500">
-                Approve, block, or remove Shorts/Reels from the default guest
+                Approve, block, or remove YouTube Shorts from the default guest
                 catalog.
               </p>
 
