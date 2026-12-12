@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Lock,
@@ -918,15 +917,12 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       <header className="sticky top-0 z-30 border-b border-amber-200/70 bg-[#FFFBF2]/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
-            <ChildlyLogo size="sm" showText={false} />
+            <ChildlyLogo size="sm" showText={false} interactive={false} />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <Link
-                  href="/"
-                  className="text-base font-extrabold tracking-tight text-stone-900 hover:text-amber-700"
-                >
+                <span className="text-base font-extrabold tracking-tight text-stone-900">
                   childly
-                </Link>
+                </span>
                 {feed?.isTestDayOverride && (
                   <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">
                     Simulated

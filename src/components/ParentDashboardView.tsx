@@ -30,6 +30,7 @@ import {
 import { ChildlyLogo } from "./ChildlyLogo";
 import { ParentAuthCard } from "./ParentAuthCard";
 import { PinLockModal } from "./PinLockModal";
+import { SiteFooter } from "./SiteFooter";
 
 interface SettingsData {
   dailyClipLimit: number;
@@ -522,7 +523,7 @@ export function ParentDashboardView() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFBF2] pb-16">
+    <div className="flex min-h-screen flex-col bg-[#FFFBF2]">
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-50 rounded-2xl px-4 py-3 text-xs font-bold text-white shadow-lg ${
@@ -596,7 +597,7 @@ export function ParentDashboardView() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pt-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-16 pt-6">
         {parentUser && parentUser.emailVerified === false && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-300 bg-amber-50 px-5 py-3.5 shadow-sm">
             <div className="flex items-start gap-2.5">
@@ -1321,6 +1322,7 @@ export function ParentDashboardView() {
           </div>
         )}
       </main>
+      <SiteFooter />
     </div>
   );
 }
