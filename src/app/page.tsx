@@ -9,6 +9,14 @@ import {
   Ban,
   Youtube,
   ArrowRight,
+  HeartHandshake,
+  Volume2,
+  RefreshCw,
+  CheckCircle2,
+  MoreVertical,
+  Share,
+  MessageSquareHeart,
+  ChevronUp,
 } from "lucide-react";
 import { ChildlyLogo } from "@/components/ChildlyLogo";
 import {
@@ -22,7 +30,7 @@ export const metadata: Metadata = {
     absolute: "childly — Safe, Scheduled YouTube Shorts for Kids",
   },
   description:
-    "childly gives parents full control over short-form videos with a 7-day character-building curriculum, PIN lock, and content blocklists in Marathi, Hindi, and English.",
+    "childly gives parents full control over YouTube Shorts with trusted channels, a 7-day character-building curriculum, PIN lock, and content blocklists in Marathi, Hindi, and English.",
   alternates: {
     canonical: "/",
   },
@@ -60,7 +68,7 @@ export default function LandingPage() {
         <section className="mx-auto max-w-3xl text-center">
           <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white px-3.5 py-1.5 text-xs font-bold text-amber-800 shadow-sm">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            Parent-Controlled YouTube Shorts
+            Parent-Controlled YouTube Shorts for Character Building
           </div>
 
           <h1 className="text-3xl font-extrabold tracking-tight text-stone-900 sm:text-5xl sm:leading-tight">
@@ -94,8 +102,202 @@ export default function LandingPage() {
           </div>
         </section>
 
+        {/* Why Childly Exists (3-Line Parent Note) */}
+        <section className="mx-auto mt-10 max-w-3xl rounded-3xl border border-amber-200 bg-white/95 p-5 shadow-sm sm:p-6">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+              <HeartHandshake className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold uppercase tracking-wider text-amber-800">
+                Why Childly Exists
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-stone-700">
+                Short-form videos are part of everyday life, but open feeds
+                pull children toward mindless pranks, loud slang, and random
+                recommendations. We built childly so parents—not algorithms—shape
+                their child&apos;s character through daily values, Indian heritage,
+                saints, science, and trusted channels in Marathi, Hindi, and
+                English.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Side-by-Side Visual Preview: Kids Mode vs PIN-Locked Parent Hub */}
+        <section className="mt-12">
+          <div className="mb-6 text-center">
+            <h2 className="text-xl font-extrabold text-stone-900 sm:text-2xl">
+              Two Screens: Calm for Kids, Complete Control for Parents
+            </h2>
+            <p className="mt-1 text-xs text-stone-600 sm:text-sm">
+              Zero search bar or distracting sidebars in Kids Mode—protected by a
+              4–6 digit Parent PIN.
+            </p>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            {/* Phone Frame 1: Kids Mode */}
+            <div className="rounded-3xl border border-amber-200/80 bg-white p-5 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-800">
+                  1. Kids Mode (/watch)
+                </span>
+                <span className="text-[11px] font-semibold text-stone-500">
+                  No open search • Swipe only
+                </span>
+              </div>
+
+              <div className="mx-auto max-w-[260px] rounded-[30px] border-4 border-stone-800 bg-[#FFFBF2] p-2.5 shadow-lg">
+                {/* Mock Kids Top Bar */}
+                <div className="mb-2 flex items-center justify-between rounded-2xl bg-white px-2.5 py-1.5 shadow-sm">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-extrabold text-stone-900">
+                      childly
+                    </p>
+                    <p className="truncate text-[9px] font-semibold text-amber-700">
+                      Wednesday • Saints &amp; Moral Stories
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                      <Volume2 className="h-3 w-3" />
+                    </span>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full border border-stone-200 text-stone-600">
+                      <RefreshCw className="h-3 w-3" />
+                    </span>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full border border-stone-200 text-amber-600">
+                      <Lock className="h-3 w-3" />
+                    </span>
+                  </div>
+                </div>
+
+                {/* Mock 9:16 Vertical Short Stage */}
+                <div className="relative flex aspect-[9/14] flex-col justify-between overflow-hidden rounded-2xl bg-gradient-to-b from-amber-900 via-stone-900 to-stone-950 p-3 text-white">
+                  <div className="flex items-center justify-between">
+                    <span className="rounded-full bg-black/50 px-2 py-0.5 text-[9px] font-bold text-amber-200">
+                      Trusted Channel
+                    </span>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15">
+                      <Play className="h-3 w-3 fill-white" />
+                    </span>
+                  </div>
+
+                  <div className="my-auto text-center">
+                    <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/25 text-amber-300">
+                      <Play className="ml-0.5 h-6 w-6 fill-amber-300" />
+                    </div>
+                    <p className="text-xs font-bold leading-snug text-white">
+                      Sant Tukaram Moral Story for Kids
+                    </p>
+                    <p className="mt-1 text-[10px] text-stone-300">
+                      Zero unrelated suggestions
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-center gap-1 text-[10px] font-semibold text-amber-200">
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    Swipe up for next approved Short
+                  </div>
+                </div>
+
+                {/* Mock Caption Bar Below Frame */}
+                <div className="mt-2 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5">
+                  <p className="truncate text-[10px] font-bold text-stone-800">
+                    Sant Tukaram — Kindness &amp; Truth
+                  </p>
+                  <p className="text-[9px] text-stone-500">Sanskar Stories</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Phone Frame 2: PIN-Locked Parent Hub */}
+            <div className="rounded-3xl border border-amber-200/80 bg-white p-5 shadow-sm">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-extrabold text-amber-800">
+                  2. PIN-Locked Parent Hub (/parent)
+                </span>
+                <span className="text-[11px] font-semibold text-stone-500">
+                  Rate-limited 4–6 digit PIN
+                </span>
+              </div>
+
+              <div className="mx-auto max-w-[260px] rounded-[30px] border-4 border-stone-800 bg-[#FFFBF2] p-2.5 shadow-lg">
+                {/* Mock Parent Header */}
+                <div className="mb-2 flex items-center justify-between rounded-2xl bg-white px-2.5 py-1.5 shadow-sm">
+                  <span className="text-[11px] font-extrabold text-stone-900">
+                    Parent Hub
+                  </span>
+                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-bold text-white">
+                    PIN Unlocked
+                  </span>
+                </div>
+
+                {/* Mock Trusted Channels Box */}
+                <div className="mb-2 rounded-2xl border border-amber-200 bg-white p-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[10px] font-extrabold text-stone-900">
+                      Trusted Channels (2/5)
+                    </p>
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[8px] font-bold text-white">
+                      Strict ON
+                    </span>
+                  </div>
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center justify-between rounded-xl bg-stone-50 px-2 py-1">
+                      <span className="text-[10px] font-bold text-stone-800">
+                        @DeepthiAcademy
+                      </span>
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    </div>
+                    <div className="flex items-center justify-between rounded-xl bg-stone-50 px-2 py-1">
+                      <span className="text-[10px] font-bold text-stone-800">
+                        @SanskarStories
+                      </span>
+                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Mock Schedule & PIN Lock Mini Preview */}
+                <div className="mb-2 rounded-2xl border border-stone-200 bg-white p-2.5">
+                  <p className="text-[10px] font-extrabold text-stone-900">
+                    Weekly Schedule
+                  </p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1 text-[9px]">
+                    <span className="rounded-lg bg-amber-50 px-1.5 py-1 font-bold text-amber-900">
+                      Mon: Knowledge
+                    </span>
+                    <span className="rounded-lg bg-amber-50 px-1.5 py-1 font-bold text-amber-900">
+                      Tue: History
+                    </span>
+                    <span className="rounded-lg bg-amber-50 px-1.5 py-1 font-bold text-amber-900">
+                      Wed: Saints
+                    </span>
+                    <span className="rounded-lg bg-amber-50 px-1.5 py-1 font-bold text-amber-900">
+                      Fri: Science
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-stone-200 bg-white p-2.5 text-center">
+                  <p className="text-[9px] font-bold text-stone-500">
+                    Kids-Lock Keypad
+                  </p>
+                  <div className="mt-1 flex justify-center gap-1.5">
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* Safety Pledge Pillars */}
-        <section className="mt-14 grid gap-4 md:grid-cols-3">
+        <section className="mt-12 grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl border border-amber-200/80 bg-white p-5 shadow-sm">
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
               <CalendarDays className="h-5 w-5" />
@@ -117,9 +319,8 @@ export default function LandingPage() {
               Strict Allow &amp; Block Shield
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
-              Zero open search bar and zero unapproved recommendations. Block
-              specific keywords, creators, or individual URLs across your
-              family&apos;s feed.
+              Zero open search bar and zero unapproved recommendations. Pick up
+              to 5 trusted channels or block keywords and creators anytime.
             </p>
           </div>
 
@@ -128,18 +329,74 @@ export default function LandingPage() {
               <Smartphone className="h-5 w-5" />
             </div>
             <h2 className="text-base font-bold text-stone-900">
-              Home-Screen Kids App (PWA)
+              Install on your phone in 2 taps
             </h2>
             <p className="mt-1.5 text-xs leading-relaxed text-stone-600">
-              Add <strong>childly</strong> to your phone&apos;s Home Screen to
-              hide the browser bar and launch straight into full-screen swipe
-              Kids Mode (<code className="font-semibold">/watch</code>).
+              <strong>No Play Store needed.</strong> Add{" "}
+              <strong>childly</strong> to your home screen so Kids Mode opens
+              full-screen without browser bars or accidental taps.
             </p>
           </div>
         </section>
 
+        {/* Visual 2-Tap Phone Install Walkthrough */}
+        <section className="mt-8 rounded-3xl border border-indigo-200/80 bg-white p-6 shadow-sm">
+          <h2 className="text-base font-extrabold text-stone-900">
+            How to Install on Your Phone in 2 Taps (No Play Store Needed)
+          </h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl bg-stone-50 p-4">
+              <p className="text-xs font-extrabold text-stone-900">
+                Android (Google Chrome)
+              </p>
+              <ol className="mt-2 space-y-1.5 text-xs text-stone-600">
+                <li className="flex items-center gap-2">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-white">
+                    1
+                  </span>
+                  Open <strong className="text-stone-800">childly.in</strong> in
+                  Chrome and tap{" "}
+                  <MoreVertical className="inline h-3.5 w-3.5 text-stone-700" />{" "}
+                  (top right).
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold text-white">
+                    2
+                  </span>
+                  Tap <strong className="text-stone-800">Add to Home screen</strong>{" "}
+                  (or <strong className="text-stone-800">Install app</strong>).
+                </li>
+              </ol>
+            </div>
+
+            <div className="rounded-2xl bg-stone-50 p-4">
+              <p className="text-xs font-extrabold text-stone-900">
+                iPhone / iPad (Safari)
+              </p>
+              <ol className="mt-2 space-y-1.5 text-xs text-stone-600">
+                <li className="flex items-center gap-2">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
+                    1
+                  </span>
+                  Open <strong className="text-stone-800">childly.in</strong> in
+                  Safari and tap{" "}
+                  <Share className="inline h-3.5 w-3.5 text-stone-700" />{" "}
+                  (Share).
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-indigo-600 text-[10px] font-bold text-white">
+                    2
+                  </span>
+                  Tap{" "}
+                  <strong className="text-stone-800">Add to Home Screen</strong>.
+                </li>
+              </ol>
+            </div>
+          </div>
+        </section>
+
         {/* 7-Day Weekly Theme Preview */}
-        <section className="mt-14 rounded-3xl border border-amber-200 bg-white p-6 shadow-sm">
+        <section className="mt-10 rounded-3xl border border-amber-200 bg-white p-6 shadow-sm">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-extrabold text-stone-900">
@@ -178,6 +435,32 @@ export default function LandingPage() {
                 </div>
               );
             })}
+          </div>
+        </section>
+
+        {/* Early Parent Feedback CTA (Zero Fake Quotes) */}
+        <section className="mt-10 rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-xl">
+              <p className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-700">
+                <MessageSquareHeart className="h-4 w-4" />
+                Parent Community Feedback
+              </p>
+              <h2 className="mt-1 text-lg font-extrabold text-stone-900">
+                Tried childly with your kids? Share your honest experience
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-stone-600">
+                We are collecting genuine quotes from parents using childly in
+                their daily routine to feature right here on the homepage.
+              </p>
+            </div>
+            <Link
+              href="/contact?topic=review"
+              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700"
+            >
+              Share Parent Quote
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
         </section>
 
@@ -262,12 +545,24 @@ export default function LandingPage() {
             <strong className="text-stone-800">childly</strong> (childly.in) —
             Parent-controlled YouTube Shorts for Kids.
           </p>
-          <nav className="flex items-center gap-4 font-semibold">
+          <nav className="flex flex-wrap items-center gap-4 font-semibold">
             <Link href="/watch" className="hover:text-amber-700">
               Kids Mode
             </Link>
             <Link href="/parent" className="hover:text-amber-700">
               Parent Hub
+            </Link>
+            <Link href="/privacy" className="hover:text-amber-700">
+              Privacy
+            </Link>
+            <Link href="/terms" className="hover:text-amber-700">
+              Terms
+            </Link>
+            <Link href="/refund-policy" className="hover:text-amber-700">
+              Refund Policy
+            </Link>
+            <Link href="/contact" className="hover:text-amber-700">
+              Contact
             </Link>
           </nav>
         </div>

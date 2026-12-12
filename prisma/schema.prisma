@@ -170,3 +170,13 @@ model ViewerSession {
   @@index([lastSeenAt])
   @@index([parentId])
 }
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  topic     String   @default("SUPPORT")
+  name      String
+  email     String
+  details   String   @default("")
+  message   String
+  createdAt DateTime @default(now())
+}

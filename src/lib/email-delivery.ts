@@ -158,3 +158,36 @@ export async function sendPasswordResetCodeEmail(params: {
     `,
   });
 }
+
+export async function sendContactSupportEmail(params: {
+  topic: string;
+  name: string;
+  fromEmail: string;
+  details?: string;
+  message: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const supportTo = process.env.CHILDLY_SUPPORT_TO?.trim();
+  if (!supportTo || !isEmailDeliveryConfigured()) {
+    return { ok: false, error: "Support inbox forwarding not configured." };
+  }
+
+  const safeTopic = escapeHtml(params.topic);
+  const safeName = escapeHtml(params.name);
+  const safeEmail = escapeHtml(params.fromEmail);
+  const safeDetails = escapeHtml(params.details || "");
+  const safeMsg = escapeHtml(params.message).replace(/\n/g, "<br/>");
+
+  return sendTransactionalEmail({
+    to: supportTo,
+    subject: `[childly ${params.topic}] Message from ${params.name}`,
+    text: `Topic: ${params.topic}\nName: ${params.name}\nEmail: ${params.fromEmail}\n${params.details ? `Details: ${params.details}\n` : ""}\nMessage:\n${params.message}`,
+    html: `
+      <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#FFFBF2;border:1px solid #FDE68A;border-radius:16px;color:#1C1917;">
+        <h2 style="margin:0 0 12px;font-size:18px;">New ${safeTopic} message on childly</h2>
+        <p style="margin:0 0 6px;font-size:13px;"><strong>From:</strong> ${safeName} (${safeEmail})</p>
+        ${safeDetails ? `<p style="margin:0 0 6px;font-size:13px;"><strong>Role/City:</strong> ${safeDetails}</p>` : ""}
+        <div style="margin-top:12px;padding:14px;background:#FFFFFF;border:1px solid #E7E5E4;border-radius:12px;font-size:14px;line-height:1.5;">${safeMsg}</div>
+      </div>
+    `,
+  });
+}
