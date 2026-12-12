@@ -239,11 +239,15 @@ const THEME_QUERIES: Record<string, Record<string, string[]>> = {
     MARATHI: [
       "changlya savayi marathi kids #shorts",
       "sanskar marathi story #shorts",
+      "marathi chan chan goshti sanskar #shorts",
+      "mula sathi changlya savayi marathi #shorts",
     ],
     HINDI: [
       "good habits for kids hindi #shorts",
       "good manners kids hindi #shorts",
       "achhi aadatein bachon ke liye #shorts",
+      "sanskar moral story kids hindi #shorts",
+      "discipline honesty story kids hindi #shorts",
     ],
   },
   "Storytelling, Folk Tales & Culture": {

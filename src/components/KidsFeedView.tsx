@@ -249,18 +249,19 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       });
       const data: KidsFeedPayload = await res.json();
       const candidates = data.videos ?? [];
-      let addedCount = 0;
+      const existing = new Set(videosRef.current.map((x) => x.externalId));
+      const fresh = candidates.filter(
+        (v) =>
+          !existing.has(v.externalId) &&
+          !seenSetRef.current.has(v.externalId)
+      );
+      const addedCount = fresh.length;
 
-      if (candidates.length > 0) {
+      if (addedCount > 0) {
         setVideos((prev) => {
-          const existing = new Set(prev.map((x) => x.externalId));
-          const fresh = candidates.filter(
-            (v) =>
-              !existing.has(v.externalId) &&
-              !seenSetRef.current.has(v.externalId)
-          );
-          addedCount = fresh.length;
-          return fresh.length > 0 ? [...prev, ...fresh] : prev;
+          const prevSet = new Set(prev.map((x) => x.externalId));
+          const uniqueFresh = fresh.filter((v) => !prevSet.has(v.externalId));
+          return uniqueFresh.length > 0 ? [...prev, ...uniqueFresh] : prev;
         });
       }
       return addedCount;
