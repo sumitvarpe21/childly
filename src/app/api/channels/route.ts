@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const rawInput = String(body?.channelInput ?? "");
+    const rawInput = String(body?.channelInput ?? body?.input ?? "");
     const resolved = await resolveYouTubeChannel(rawInput);
 
     const duplicate = await prisma.trustedChannel.findFirst({

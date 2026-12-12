@@ -86,11 +86,17 @@ export interface ParsedYouTubeChannelInput {
 export function parseYouTubeChannelInput(
   raw: string
 ): ParsedYouTubeChannelInput {
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
   if (!trimmed) {
     throw new Error(
       "Paste a YouTube channel link (e.g. youtube.com/@Channel) or @handle."
     );
+  }
+
+  // Extract URL if user pasted share text containing a URL (e.g. "Channel Name https://youtube.com/@...")
+  const embeddedUrl = trimmed.match(/https?:\/\/[^\s]+/i);
+  if (embeddedUrl?.[0]) {
+    trimmed = embeddedUrl[0];
   }
 
   // Plain @handle input
@@ -135,7 +141,16 @@ export function parseYouTubeChannelInput(
     throw new Error("Only YouTube channel URLs or @handles are supported.");
   }
 
-  const segments = url.pathname.split("/").filter(Boolean);
+  const segments = url.pathname
+    .split("/")
+    .filter(Boolean)
+    .map((s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    });
   if (segments.length === 0) {
     throw new Error("Paste a specific YouTube channel URL or @handle.");
   }
@@ -170,9 +185,15 @@ export function parseYouTubeChannelInput(
 
   if (
     (segments[0] === "shorts" && segments[1]) ||
-    (host === "youtu.be" && segments[0])
+    (host === "youtu.be" && segments[0]) ||
+    (segments[0] === "watch" && url.searchParams.get("v"))
   ) {
-    const vid = host === "youtu.be" ? segments[0] : segments[1];
+    const vid =
+      host === "youtu.be"
+        ? segments[0]
+        : segments[0] === "watch"
+          ? url.searchParams.get("v")!
+          : segments[1];
     return {
       kind: "shortUrl",
       canonicalUrl: `https://www.youtube.com/shorts/${vid}`,

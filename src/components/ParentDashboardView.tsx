@@ -295,7 +295,7 @@ export function ParentDashboardView() {
       const res = await fetch("/api/channels", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ input: channelInput.trim() }),
+        body: JSON.stringify({ channelInput: channelInput.trim() }),
       });
       const data = await res.json();
       if (!res.ok) {

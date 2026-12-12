@@ -4,7 +4,11 @@ import {
   hasDisallowedScript,
   LiveShortItem,
 } from "./live-shorts";
-import { ActiveBlockRule, evaluateVideoEligibility } from "./filter-engine";
+import {
+  ActiveBlockRule,
+  evaluateVideoEligibility,
+  ScheduleFilterConfig,
+} from "./filter-engine";
 import { parseYouTubeChannelInput } from "./video-url";
 
 export const MAX_TRUSTED_CHANNELS = 5;
@@ -219,6 +223,13 @@ export async function fetchShortsForTrustedChannels(params: {
     })),
   ];
 
+  const filterSchedule: ScheduleFilterConfig = {
+    dayOfWeek: "TRUSTED",
+    themes: JSON.stringify([theme]),
+    allowedLanguages: JSON.stringify(["ENGLISH", "HINDI", "MARATHI"]),
+    allowedPlatforms: JSON.stringify(["YOUTUBE"]),
+  };
+
   // Interleave round-robin across the parent's trusted channels so one channel doesn't dominate
   const seen = new Set<string>();
   const results: LiveShortItem[] = [];
@@ -251,7 +262,7 @@ export async function fetchShortsForTrustedChannels(params: {
           approvalStatus: "APPROVED",
           tags: `${item.theme},trusted-channel`,
         },
-        null,
+        filterSchedule,
         combinedRules
       );
       if (!evalRes.eligible) continue;

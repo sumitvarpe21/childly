@@ -70,6 +70,24 @@ test("parseYouTubeChannelInput normalizes handles, channel IDs, channel URLs, an
     "https://www.youtube.com/shorts/Tf1sAMgOkJc"
   );
 
+  const byShareText = parseYouTubeChannelInput(
+    "Check out Deepthi Academy https://youtube.com/@DeepthiAcademy?si=abc123"
+  );
+  assert.equal(byShareText.handle, "@DeepthiAcademy");
+  assert.equal(
+    byShareText.canonicalUrl,
+    "https://www.youtube.com/@DeepthiAcademy"
+  );
+
+  const byMobileWatch = parseYouTubeChannelInput(
+    "https://m.youtube.com/watch?v=Tf1sAMgOkJc"
+  );
+  assert.equal(byMobileWatch.kind, "shortUrl");
+  assert.equal(
+    byMobileWatch.canonicalUrl,
+    "https://www.youtube.com/shorts/Tf1sAMgOkJc"
+  );
+
   assert.throws(() => parseYouTubeChannelInput("https://instagram.com/reel/abc123"));
   assert.throws(() => parseYouTubeChannelInput(""));
 });
