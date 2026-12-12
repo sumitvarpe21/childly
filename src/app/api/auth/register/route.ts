@@ -6,11 +6,44 @@ import {
   hashPassword,
   PIN_COOKIE_NAME,
 } from "@/lib/auth";
+import {
+  generateVerificationCode,
+  hashVerificationToken,
+  isEmailDeliveryConfigured,
+  sendVerificationCodeEmail,
+} from "@/lib/email-delivery";
 import { prisma } from "@/lib/prisma";
+import {
+  checkRateLimit,
+  formatRetryAfterMessage,
+  getClientIp,
+  RATE_LIMIT_CONFIGS,
+  recordRateLimitAttempt,
+} from "@/lib/rate-limit";
 import { buildStarterSeedData } from "@/lib/seed-data";
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const rateKeys = [
+      { key: `register-ip:${ip}`, config: RATE_LIMIT_CONFIGS.REGISTER_IP },
+    ];
+    const preCheck = await checkRateLimit(rateKeys);
+    if (!preCheck.allowed) {
+      return NextResponse.json(
+        {
+          error: formatRetryAfterMessage(
+            preCheck.retryAfterSeconds,
+            "signup attempts"
+          ),
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(preCheck.retryAfterSeconds) },
+        }
+      );
+    }
+
     const body = await req.json();
     const name = String(body?.name ?? "").trim();
     const email = String(body?.email ?? "").trim().toLowerCase();
@@ -56,6 +89,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    await recordRateLimitAttempt(rateKeys);
+
     const starter = buildStarterSeedData();
     const passwordHash = hashPassword(password);
 
@@ -66,6 +101,7 @@ export async function POST(req: NextRequest) {
           email,
           passwordHash,
           pinCode,
+          emailVerified: false,
           liveDiscoveryEnabled: true,
           schedules: {
             createMany: { data: starter.schedules },
@@ -87,12 +123,55 @@ export async function POST(req: NextRequest) {
         typeof err === "object" && err && "code" in err
           ? String((err as { code?: unknown }).code)
           : "";
-      // Retry once on transient PgBouncer / pool contention error
       if (code === "P2024" || code === "P1001" || code === "P2028") {
         user = await createParentAtomic();
       } else {
         throw err;
       }
+    }
+
+    const emailConfigured = isEmailDeliveryConfigured();
+    let verificationSent = false;
+
+    if (emailConfigured) {
+      const code = generateVerificationCode();
+      const tokenHash = hashVerificationToken(user.email, "VERIFY_EMAIL", code);
+      await prisma.authToken.create({
+        data: {
+          parentId: user.id,
+          email: user.email,
+          purpose: "VERIFY_EMAIL",
+          tokenHash,
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        },
+      });
+      const emailResult = await sendVerificationCodeEmail({
+        to: user.email,
+        name: user.name,
+        code,
+      });
+      verificationSent = emailResult.ok;
+    }
+
+    // If email verification is actively configured & email sent, require 6-digit verification before granting dashboard session cookies
+    if (emailConfigured && verificationSent) {
+      return NextResponse.json(
+        {
+          authenticated: false,
+          verificationRequired: true,
+          verificationSent: true,
+          emailVerified: false,
+          emailDeliveryConfigured: true,
+          email: user.email,
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email,
+            emailVerified: false,
+          },
+        },
+        { status: 201 }
+      );
     }
 
     const accountToken = createAccountSessionToken(user);
@@ -102,7 +181,16 @@ export async function POST(req: NextRequest) {
       {
         authenticated: true,
         pinUnlocked: true,
-        user: { id: user.id, name: user.name, email: user.email },
+        verificationRequired: false,
+        verificationSent: false,
+        emailVerified: false,
+        emailDeliveryConfigured: emailConfigured,
+        user: {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          emailVerified: false,
+        },
       },
       { status: 201 }
     );
@@ -111,7 +199,7 @@ export async function POST(req: NextRequest) {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
-      maxAge: 60 * 60 * 24 * 30, // 30 days on parent's device
+      maxAge: 60 * 60 * 24 * 30,
     });
     res.cookies.set(PIN_COOKIE_NAME, pinToken, {
       httpOnly: true,

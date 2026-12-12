@@ -2,61 +2,193 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { LogIn, UserPlus, ArrowLeft, ShieldCheck } from "lucide-react";
+import {
+  LogIn,
+  UserPlus,
+  ArrowLeft,
+  ShieldCheck,
+  MailCheck,
+  KeyRound,
+} from "lucide-react";
 import { ChildlyLogo } from "./ChildlyLogo";
 
 interface ParentAuthCardProps {
   onSuccess: () => void;
 }
 
+type AuthMode = "login" | "register" | "verify" | "forgot" | "reset";
+
 export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<AuthMode>("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pinCode, setPinCode] = useState("1234");
+  const [otpCode, setOtpCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
+  const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
+
+  function switchMode(next: AuthMode) {
+    setMode(next);
+    setError("");
+    setInfo("");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setInfo("");
     setLoading(true);
     try {
-      const endpoint =
-        mode === "login" ? "/api/auth/login" : "/api/auth/register";
-      const payload =
-        mode === "login"
-          ? { email: email.trim().toLowerCase(), password }
-          : {
-              name: name.trim(),
-              email: email.trim().toLowerCase(),
-              password,
-              pinCode: pinCode.trim() || "1234",
-            };
+      const normalizedEmail = email.trim().toLowerCase();
 
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const rawText = await res.text();
-      let data: { error?: string } = {};
-      try {
-        data = rawText ? (JSON.parse(rawText) as { error?: string }) : {};
-      } catch {
-        data = {};
+      if (mode === "login" || mode === "register") {
+        const endpoint =
+          mode === "login" ? "/api/auth/login" : "/api/auth/register";
+        const payload =
+          mode === "login"
+            ? { email: normalizedEmail, password }
+            : {
+                name: name.trim(),
+                email: normalizedEmail,
+                password,
+                pinCode: pinCode.trim() || "1234",
+              };
+
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const rawText = await res.text();
+        let data: {
+          error?: string;
+          code?: string;
+          verificationRequired?: boolean;
+          email?: string;
+        } = {};
+        try {
+          data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+        } catch {
+          data = {};
+        }
+
+        if (res.status === 403 && data.code === "EMAIL_NOT_VERIFIED") {
+          setEmail(data.email || normalizedEmail);
+          setOtpCode("");
+          setMode("verify");
+          setInfo(
+            data.error ||
+              "We sent a 6-digit verification code to your email. Enter it below to unlock your account."
+          );
+          return;
+        }
+
+        if (!res.ok) {
+          setError(
+            data.error ||
+              (res.status >= 500
+                ? "Server took too long. Please try again in a moment."
+                : "Authentication failed.")
+          );
+          return;
+        }
+
+        if (data.verificationRequired) {
+          setEmail(data.email || normalizedEmail);
+          setOtpCode("");
+          setMode("verify");
+          setInfo(
+            "Account created! Enter the 6-digit verification code sent to your email."
+          );
+          return;
+        }
+
+        onSuccess();
+        return;
       }
-      if (!res.ok) {
-        setError(
-          data.error ||
-            (res.status >= 500
-              ? "Server took too long. Please try again in a moment."
-              : "Authentication failed.")
+
+      if (mode === "verify") {
+        const res = await fetch("/api/auth/verify-email", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            code: otpCode.trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error || "Invalid verification code.");
+          return;
+        }
+        onSuccess();
+        return;
+      }
+
+      if (mode === "forgot") {
+        const res = await fetch("/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: normalizedEmail }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error || "Could not send password reset code.");
+          return;
+        }
+        setOtpCode("");
+        setNewPassword("");
+        setMode("reset");
+        setInfo(
+          data.message ||
+            "If an account exists for that email, a 6-digit reset code has been sent."
         );
         return;
       }
-      onSuccess();
+
+      if (mode === "reset") {
+        const res = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: normalizedEmail,
+            code: otpCode.trim(),
+            newPassword,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error || "Could not reset password.");
+          return;
+        }
+        onSuccess();
+      }
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResendVerification() {
+    setError("");
+    setInfo("");
+    setLoading(true);
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || "Could not resend verification code.");
+        return;
+      }
+      setInfo(data.message || "Verification code sent.");
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -78,7 +210,7 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
                 childly Parent Account
               </Link>
               <p className="text-xs text-stone-500">
-                Sign in to manage weekly schedules &amp; filters
+                Sign in to manage trusted channels &amp; filters
               </p>
             </div>
           </div>
@@ -92,39 +224,59 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
           </Link>
         </div>
 
-        {/* Mode Tabs */}
-        <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl bg-stone-100 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMode("login");
-              setError("");
-            }}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
-              mode === "login"
-                ? "bg-white text-stone-900 shadow-sm"
-                : "text-stone-500 hover:text-stone-800"
-            }`}
-          >
-            <LogIn className="h-3.5 w-3.5" />
-            Log In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("register");
-              setError("");
-            }}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
-              mode === "register"
-                ? "bg-white text-stone-900 shadow-sm"
-                : "text-stone-500 hover:text-stone-800"
-            }`}
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            Create Account
-          </button>
-        </div>
+        {(mode === "login" || mode === "register") && (
+          <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl bg-stone-100 p-1">
+            <button
+              type="button"
+              onClick={() => switchMode("login")}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
+                mode === "login"
+                  ? "bg-white text-stone-900 shadow-sm"
+                  : "text-stone-500 hover:text-stone-800"
+              }`}
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Log In
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMode("register")}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition ${
+                mode === "register"
+                  ? "bg-white text-stone-900 shadow-sm"
+                  : "text-stone-500 hover:text-stone-800"
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Create Account
+            </button>
+          </div>
+        )}
+
+        {(mode === "verify" || mode === "forgot" || mode === "reset") && (
+          <div className="mb-4 flex items-center justify-between rounded-2xl bg-amber-50 px-3.5 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+              {mode === "verify" ? (
+                <>
+                  <MailCheck className="h-4 w-4 text-amber-600" />
+                  Verify Email Address
+                </>
+              ) : (
+                <>
+                  <KeyRound className="h-4 w-4 text-amber-600" />
+                  Reset Parent Password
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => switchMode("login")}
+              className="text-xs font-bold text-amber-700 hover:underline"
+            >
+              Back to Log In
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {mode === "register" && (
@@ -157,20 +309,33 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-stone-700">
-              Password {mode === "register" && "(min 6 characters)"}
-            </label>
-            <input
-              type="password"
-              required
-              minLength={mode === "register" ? 6 : 1}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 outline-none focus:border-amber-500 focus:bg-white"
-            />
-          </div>
+          {(mode === "login" || mode === "register") && (
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-bold text-stone-700">
+                  Password {mode === "register" && "(min 6 characters)"}
+                </label>
+                {mode === "login" && (
+                  <button
+                    type="button"
+                    onClick={() => switchMode("forgot")}
+                    className="text-[11px] font-bold text-amber-700 hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <input
+                type="password"
+                required
+                minLength={mode === "register" ? 6 : 1}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 outline-none focus:border-amber-500 focus:bg-white"
+              />
+            </div>
+          )}
 
           {mode === "register" && (
             <div>
@@ -193,6 +358,50 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
             </div>
           )}
 
+          {(mode === "verify" || mode === "reset") && (
+            <div>
+              <label className="mb-1 block text-xs font-bold text-stone-700">
+                6-Digit Email Code
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                required
+                pattern="\d{6}"
+                maxLength={6}
+                value={otpCode}
+                onChange={(e) =>
+                  setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                placeholder="123456"
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-center text-base font-extrabold tracking-[0.4em] text-stone-900 outline-none focus:border-amber-500 focus:bg-white"
+              />
+            </div>
+          )}
+
+          {mode === "reset" && (
+            <div>
+              <label className="mb-1 block text-xs font-bold text-stone-700">
+                New Password (min 6 characters)
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-sm text-stone-900 outline-none focus:border-amber-500 focus:bg-white"
+              />
+            </div>
+          )}
+
+          {info && (
+            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+              {info}
+            </p>
+          )}
+
           {error && (
             <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
               {error}
@@ -206,14 +415,43 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
           >
             <ShieldCheck className="h-4 w-4" />
             {loading
-              ? mode === "login"
-                ? "Logging in..."
-                : "Creating account..."
+              ? "Please wait..."
               : mode === "login"
                 ? "Log In to Parent Dashboard"
-                : "Create Parent Account"}
+                : mode === "register"
+                  ? "Create Parent Account"
+                  : mode === "verify"
+                    ? "Verify Email & Continue"
+                    : mode === "forgot"
+                      ? "Send 6-Digit Reset Code"
+                      : "Save New Password & Log In"}
           </button>
         </form>
+
+        {mode === "verify" && (
+          <div className="mt-3 text-center">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleResendVerification}
+              className="text-xs font-bold text-amber-700 hover:underline disabled:opacity-50"
+            >
+              Resend 6-digit verification code
+            </button>
+          </div>
+        )}
+
+        {mode === "forgot" && (
+          <div className="mt-3 text-center">
+            <button
+              type="button"
+              onClick={() => switchMode("reset")}
+              className="text-xs font-bold text-amber-700 hover:underline"
+            >
+              Already have a 6-digit reset code? Enter it here
+            </button>
+          </div>
+        )}
 
         <p className="mt-4 text-center text-[11px] leading-relaxed text-stone-500">
           Each parent account keeps its own private Trusted YouTube Channels,

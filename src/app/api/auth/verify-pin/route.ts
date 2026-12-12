@@ -6,6 +6,14 @@ import {
   PIN_COOKIE_NAME,
 } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  checkRateLimit,
+  clearRateLimits,
+  formatRetryAfterMessage,
+  getClientIp,
+  RATE_LIMIT_CONFIGS,
+  recordRateLimitAttempt,
+} from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +29,7 @@ export async function GET(req: NextRequest) {
 
   const user = await prisma.parentUser.findUnique({
     where: { id: account.userId },
-    select: { id: true, name: true, email: true },
+    select: { id: true, name: true, email: true, emailVerified: true },
   });
 
   if (!user) {
@@ -48,6 +56,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const ip = getClientIp(req);
+  const rateKeys = [
+    { key: `pin-user:${account.userId}`, config: RATE_LIMIT_CONFIGS.PIN_VERIFY },
+    { key: `pin-ip:${ip}`, config: RATE_LIMIT_CONFIGS.PIN_VERIFY },
+  ];
+
+  const preCheck = await checkRateLimit(rateKeys);
+  if (!preCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: formatRetryAfterMessage(
+          preCheck.retryAfterSeconds,
+          "incorrect PIN attempts"
+        ),
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(preCheck.retryAfterSeconds) },
+      }
+    );
+  }
+
   try {
     const body = await req.json();
     const pin = String(body?.pin ?? "").trim();
@@ -71,11 +101,28 @@ export async function POST(req: NextRequest) {
     }
 
     if (pin !== user.pinCode) {
+      const failResult = await recordRateLimitAttempt(rateKeys);
+      if (!failResult.allowed) {
+        return NextResponse.json(
+          {
+            error: formatRetryAfterMessage(
+              failResult.retryAfterSeconds,
+              "incorrect PIN attempts"
+            ),
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(failResult.retryAfterSeconds) },
+          }
+        );
+      }
       return NextResponse.json(
         { error: "Incorrect Parent PIN." },
         { status: 401 }
       );
     }
+
+    await clearRateLimits([`pin-user:${user.id}`, `pin-ip:${ip}`]);
 
     const pinToken = createPinSessionToken(user.id);
     const res = NextResponse.json({

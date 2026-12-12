@@ -1,3 +1,4 @@
+import { isEmailDeliveryConfigured } from "@/lib/email-delivery";
 import { MAX_TRUSTED_CHANNELS } from "@/lib/youtube-channels";
 import { NextRequest, NextResponse } from "next/server";
 import { getDeviceTestDay, requireAuthenticatedParent } from "@/lib/auth";
@@ -121,11 +122,17 @@ export async function GET(req: NextRequest) {
   }));
 
   return NextResponse.json({
-    user: { id: user.id, name: user.name, email: user.email },
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      emailVerified: user.emailVerified,
+    },
     settings: {
       dailyClipLimit: 0,
       liveDiscoveryEnabled: user.liveDiscoveryEnabled,
       trustedChannelsOnly: user.trustedChannelsOnly,
+      emailDeliveryConfigured: isEmailDeliveryConfigured(),
       testDayOverride: deviceTestDay,
       effectiveDay,
       liveDay,

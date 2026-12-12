@@ -12,6 +12,15 @@ import {
   verifyAdminPassword,
   verifyAdminSessionToken,
 } from "../admin-auth";
+import {
+  evaluateRateLimitTransition,
+  RATE_LIMIT_CONFIGS,
+} from "../rate-limit";
+import {
+  generateVerificationCode,
+  hashVerificationToken,
+  verifyVerificationTokenHash,
+} from "../email-delivery";
 import { buildStarterSeedData } from "../seed-data";
 import {
   evaluateVideoEligibility,
@@ -328,5 +337,65 @@ test("filter engine does not false-positive block 'Life Skills' on 'kill' and bl
       ["MARATHI", "HINDI", "ENGLISH"]
     ),
     true
+  );
+});
+
+test("rate limit transition blocks after max attempts and recovers after lockout expires", () => {
+  const cfg = RATE_LIMIT_CONFIGS.PIN_VERIFY; // 5 attempts per 15 min
+  let state = null;
+  const t0 = 1_700_000_000_000;
+
+  // Attempts 1..5 are allowed
+  for (let i = 1; i <= cfg.maxAttempts; i++) {
+    const res = evaluateRateLimitTransition(state, cfg, t0 + i * 1000, true);
+    assert.equal(res.allowed, true);
+    state = res.nextState;
+  }
+
+  // Attempt 6 triggers 15-min lockout
+  const locked = evaluateRateLimitTransition(state, cfg, t0 + 6000, true);
+  assert.equal(locked.allowed, false);
+  assert.ok(locked.retryAfterSeconds > 0);
+  state = locked.nextState;
+
+  // Pre-check during lockout stays blocked
+  const checkWhileLocked = evaluateRateLimitTransition(
+    state,
+    cfg,
+    t0 + 60_000,
+    false
+  );
+  assert.equal(checkWhileLocked.allowed, false);
+
+  // After blockDurationMs elapses, attempts are allowed again
+  const afterCooldown = evaluateRateLimitTransition(
+    state,
+    cfg,
+    t0 + 6000 + cfg.blockDurationMs + 1000,
+    true
+  );
+  assert.equal(afterCooldown.allowed, true);
+});
+
+test("verification token generation and HMAC verification work per email and purpose", () => {
+  const code = generateVerificationCode();
+  assert.match(code, /^\d{6}$/);
+
+  const hash = hashVerificationToken("Parent@Example.com", "VERIFY_EMAIL", code);
+  assert.equal(
+    verifyVerificationTokenHash("parent@example.com", "VERIFY_EMAIL", code, hash),
+    true
+  );
+  assert.equal(
+    verifyVerificationTokenHash("parent@example.com", "RESET_PASSWORD", code, hash),
+    false
+  );
+  assert.equal(
+    verifyVerificationTokenHash("other@example.com", "VERIFY_EMAIL", code, hash),
+    false
+  );
+  assert.equal(
+    verifyVerificationTokenHash("parent@example.com", "VERIFY_EMAIL", "000000", hash),
+    code === "000000"
   );
 });

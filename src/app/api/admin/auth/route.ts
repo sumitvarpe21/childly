@@ -6,6 +6,14 @@ import {
   isAdminConfigured,
   verifyAdminPassword,
 } from "@/lib/admin-auth";
+import {
+  checkRateLimit,
+  clearRateLimits,
+  formatRetryAfterMessage,
+  getClientIp,
+  RATE_LIMIT_CONFIGS,
+  recordRateLimitAttempt,
+} from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -27,16 +35,54 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const ip = getClientIp(req);
+  const rateKeys = [
+    { key: `admin-ip:${ip}`, config: RATE_LIMIT_CONFIGS.ADMIN_AUTH },
+  ];
+
+  const preCheck = await checkRateLimit(rateKeys);
+  if (!preCheck.allowed) {
+    return NextResponse.json(
+      {
+        error: formatRetryAfterMessage(
+          preCheck.retryAfterSeconds,
+          "failed admin passcode attempts"
+        ),
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(preCheck.retryAfterSeconds) },
+      }
+    );
+  }
+
   try {
     const body = await req.json();
     const password = String(body?.password ?? "");
 
     if (!verifyAdminPassword(password)) {
+      const failResult = await recordRateLimitAttempt(rateKeys);
+      if (!failResult.allowed) {
+        return NextResponse.json(
+          {
+            error: formatRetryAfterMessage(
+              failResult.retryAfterSeconds,
+              "failed admin passcode attempts"
+            ),
+          },
+          {
+            status: 429,
+            headers: { "Retry-After": String(failResult.retryAfterSeconds) },
+          }
+        );
+      }
       return NextResponse.json(
         { error: "Invalid admin passcode." },
         { status: 401 }
       );
     }
+
+    await clearRateLimits([`admin-ip:${ip}`]);
 
     const token = createAdminSessionToken();
     const res = NextResponse.json({ authenticated: true });

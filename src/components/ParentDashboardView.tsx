@@ -18,6 +18,7 @@ import {
   Save,
   ShieldCheck,
   ExternalLink,
+  MailCheck,
 } from "lucide-react";
 import {
   CHARACTER_THEMES,
@@ -34,6 +35,7 @@ interface SettingsData {
   dailyClipLimit: number;
   liveDiscoveryEnabled: boolean;
   trustedChannelsOnly: boolean;
+  emailDeliveryConfigured?: boolean;
   testDayOverride: DayOfWeek | null;
   effectiveDay: DayOfWeek;
   liveDay: DayOfWeek;
@@ -101,7 +103,11 @@ export function ParentDashboardView() {
     id: string;
     name: string;
     email: string;
+    emailVerified?: boolean;
   } | null>(null);
+  const [verifyCodeInput, setVerifyCodeInput] = useState("");
+  const [sendingVerify, setSendingVerify] = useState(false);
+  const [submittingVerify, setSubmittingVerify] = useState(false);
   const [loadingData, setLoadingData] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("channels");
   const [savingDay, setSavingDay] = useState<DayOfWeek | null>(null);
@@ -325,6 +331,54 @@ export function ParentDashboardView() {
     showToast("ok", "Channel removed from your trusted list.");
   }
 
+  async function handleSendEmailVerification() {
+    if (!parentUser || sendingVerify) return;
+    setSendingVerify(true);
+    try {
+      const res = await fetch("/api/auth/resend-verification", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: parentUser.email }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("err", data.error || "Could not send verification email.");
+        return;
+      }
+      showToast("ok", "Sent 6-digit verification code to your email.");
+    } finally {
+      setSendingVerify(false);
+    }
+  }
+
+  async function handleVerifyEmailInline(e: React.FormEvent) {
+    e.preventDefault();
+    if (!parentUser || submittingVerify) return;
+    setSubmittingVerify(true);
+    try {
+      const res = await fetch("/api/auth/verify-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: parentUser.email,
+          code: verifyCodeInput.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast("err", data.error || "Invalid verification code.");
+        return;
+      }
+      setParentUser((prev) =>
+        prev ? { ...prev, emailVerified: true } : prev
+      );
+      setVerifyCodeInput("");
+      showToast("ok", "Email verified!");
+    } finally {
+      setSubmittingVerify(false);
+    }
+  }
+
   async function handleSaveScheduleDay(item: ScheduleItem) {
     setSavingDay(item.dayOfWeek);
     try {
@@ -498,6 +552,7 @@ export function ParentDashboardView() {
                 {parentUser && (
                   <span className="hidden rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 sm:inline">
                     {parentUser.name} ({parentUser.email})
+                    {parentUser.emailVerified ? " ✓" : ""}
                   </span>
                 )}
               </div>
@@ -542,6 +597,60 @@ export function ParentDashboardView() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-6">
+        {parentUser && parentUser.emailVerified === false && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-300 bg-amber-50 px-5 py-3.5 shadow-sm">
+            <div className="flex items-start gap-2.5">
+              <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <div>
+                <p className="text-xs font-bold text-amber-950">
+                  Email not verified ({parentUser.email})
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  {settings?.emailDeliveryConfigured
+                    ? "Verify your email so you can use self-serve Forgot Password recovery anytime."
+                    : "Email delivery (RESEND_API_KEY) is not configured on this server yet."}
+                </p>
+              </div>
+            </div>
+            {settings?.emailDeliveryConfigured && (
+              <form
+                onSubmit={handleVerifyEmailInline}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <button
+                  type="button"
+                  disabled={sendingVerify}
+                  onClick={handleSendEmailVerification}
+                  className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                >
+                  {sendingVerify ? "Sending..." : "Send 6-digit Code"}
+                </button>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  pattern="\d{6}"
+                  value={verifyCodeInput}
+                  onChange={(e) =>
+                    setVerifyCodeInput(
+                      e.target.value.replace(/\D/g, "").slice(0, 6)
+                    )
+                  }
+                  placeholder="123456"
+                  className="w-24 rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-center text-xs font-bold tracking-widest text-stone-900"
+                />
+                <button
+                  type="submit"
+                  disabled={submittingVerify || verifyCodeInput.length !== 6}
+                  className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                >
+                  {submittingVerify ? "Verifying..." : "Verify"}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
         {/* Quick Controls Strip */}
         {settings && (
           <section className="mb-6 grid gap-3 rounded-3xl border border-amber-200 bg-white p-4 shadow-sm md:grid-cols-3">

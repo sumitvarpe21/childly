@@ -13,6 +13,8 @@ model ParentUser {
   name                 String
   passwordHash         String
   pinCode              String           @default("1234")
+  emailVerified        Boolean          @default(false)
+  emailVerifiedAt      DateTime?
   liveDiscoveryEnabled Boolean          @default(true)
   trustedChannelsOnly  Boolean          @default(false)
   createdAt            DateTime         @default(now())
@@ -23,6 +25,30 @@ model ParentUser {
   watchLogs            WatchLog[]
   viewerSessions       ViewerSession[]
   trustedChannels      TrustedChannel[]
+  authTokens           AuthToken[]
+}
+
+model AuthToken {
+  id         String      @id @default(cuid())
+  parentId   String?
+  parent     ParentUser? @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  email      String
+  purpose    String      // "VERIFY_EMAIL" | "RESET_PASSWORD"
+  tokenHash  String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime    @default(now())
+
+  @@index([email, purpose])
+  @@index([parentId])
+}
+
+model RateLimitBucket {
+  key          String    @id
+  attempts     Int       @default(0)
+  windowStart  DateTime  @default(now())
+  blockedUntil DateTime?
+  updatedAt    DateTime  @updatedAt
 }
 
 model TrustedChannel {
