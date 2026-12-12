@@ -44,6 +44,23 @@ function normalizeCreator(name: string): string {
   return name.trim().toLowerCase().replace(/^@+/, "");
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesKeywordRule(text: string, kw: string): boolean {
+  if (!text || !kw) return false;
+  // For ASCII alphanumeric keywords/phrases, enforce word start so "kill" never matches "skills"
+  if (/^[a-z0-9\s+_.-]+$/i.test(kw)) {
+    const pattern = new RegExp(
+      `(?:^|[^a-z0-9])${escapeRegExp(kw)}(?:s|es|ed|ing)?(?=$|[^a-z0-9])`,
+      "i"
+    );
+    return pattern.test(text);
+  }
+  return text.includes(kw);
+}
+
 /**
  * Checks whether a single video passes all parent-controlled filters:
  * 1. Explicit approvalStatus === "APPROVED"
@@ -67,7 +84,6 @@ export function evaluateVideoEligibility(
   const activeRules = blockRules.filter((r) => r.isActive);
   const videoTitleLower = video.title.toLowerCase();
   const videoTagsLower = video.tags.toLowerCase();
-  const videoThemeLower = video.theme.toLowerCase();
   const videoCreatorNorm = normalizeCreator(video.creatorName);
 
   for (const rule of activeRules) {
@@ -94,10 +110,9 @@ export function evaluateVideoEligibility(
       const kw = rule.value.trim().toLowerCase();
       if (
         kw &&
-        (videoTitleLower.includes(kw) ||
-          videoTagsLower.includes(kw) ||
-          videoThemeLower.includes(kw) ||
-          videoCreatorNorm.includes(kw))
+        (matchesKeywordRule(videoTitleLower, kw) ||
+          matchesKeywordRule(videoTagsLower, kw) ||
+          matchesKeywordRule(videoCreatorNorm, kw))
       ) {
         blockedByRules.push(rule);
         reasons.push(`Blocked keyword "${rule.value}"`);

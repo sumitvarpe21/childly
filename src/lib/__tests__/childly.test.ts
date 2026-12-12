@@ -232,3 +232,46 @@ test("buildStarterSeedData prepares all 7 schedules, unique videos, and starter 
   assert.ok(starter.videos.length >= 25);
   assert.equal(starter.blockRules.length, 3);
 });
+
+test("filter engine does not false-positive block 'Life Skills' on 'kill' and blocks unselected language labels", () => {
+  const saturdaySchedule: ScheduleFilterConfig = {
+    dayOfWeek: "SATURDAY",
+    themes: JSON.stringify(["Good Manners, Discipline & Life Skills"]),
+    allowedLanguages: JSON.stringify(["MARATHI", "HINDI", "ENGLISH"]),
+    allowedPlatforms: JSON.stringify(["YOUTUBE", "INSTAGRAM"]),
+  };
+  const safetyRules: ActiveBlockRule[] = [
+    { id: "s1", ruleType: "KEYWORD", value: "kill", isActive: true },
+    { id: "s2", ruleType: "KEYWORD", value: "cuss", isActive: true },
+    { id: "s3", ruleType: "KEYWORD", value: "gun", isActive: true },
+  ];
+  const lifeSkillsShort: FilterableVideo = {
+    id: "sat-1",
+    platform: "YOUTUBE",
+    externalId: "goodhabits1",
+    sourceUrl: "https://www.youtube.com/shorts/goodhabits1",
+    embedUrl: "https://www.youtube.com/embed/goodhabits1",
+    title: "Classroom Discussion on Healthy Habits & Begun Teamwork",
+    creatorName: "Kids Learning Hub",
+    theme: "Good Manners, Discipline & Life Skills",
+    language: "ENGLISH",
+    ageGroup: "6-12",
+    durationSeconds: 45,
+    approvalStatus: "APPROVED",
+    tags: "Good Manners, Discipline & Life Skills,ENGLISH,live-short",
+  };
+  assert.equal(
+    evaluateVideoEligibility(lifeSkillsShort, saturdaySchedule, safetyRules)
+      .eligible,
+    true
+  );
+
+  // Reject explicit non-target language label even in English script
+  assert.equal(
+    hasDisallowedScript(
+      "Normal_cool_simple science experiments in telugu #shorts",
+      ["MARATHI", "HINDI", "ENGLISH"]
+    ),
+    true
+  );
+});

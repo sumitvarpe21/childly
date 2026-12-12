@@ -96,6 +96,13 @@ export function hasDisallowedScript(
     return true;
   }
 
+  // Block explicit unselected regional language labels written in Latin/English script
+  const nonTargetLangTags =
+    /\b(telugu|tamil|kannada|malayalam|gujarati|bengali|bangla|punjabi|gurmukhi|odia|oriya|assamese|urdu|bhojpuri)\b/i;
+  if (nonTargetLangTags.test(text)) {
+    return true;
+  }
+
   return false;
 }
 
