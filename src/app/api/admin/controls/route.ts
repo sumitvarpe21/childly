@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminAuthenticated } from "@/lib/admin-auth";
 import { DAYS_OF_WEEK } from "@/lib/constants";
+import { clearPublicScopeCache } from "@/lib/feed-service";
 import { clearLiveDiscoveryMemoryCache } from "@/lib/live-shorts";
 import { prisma } from "@/lib/prisma";
 import { normalizeBlocklistValue } from "@/lib/video-url";
+import { resolveYouTubeChannel } from "@/lib/youtube-channels";
 
 export async function PATCH(req: NextRequest) {
   if (!isAdminAuthenticated(req)) {
@@ -151,11 +153,119 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ deleted: true });
     }
 
+    if (action === "ADD_DEFAULT_CHANNEL") {
+      const rawInput = String(body?.channelInput ?? body?.input ?? "").trim();
+      const resolved = await resolveYouTubeChannel(rawInput);
+
+      const existing = await prisma.trustedChannel.findFirst({
+        where: {
+          parentId: null,
+          OR: [
+            { channelUrl: resolved.channelUrl },
+            ...(resolved.channelId ? [{ channelId: resolved.channelId }] : []),
+          ],
+        },
+      });
+      if (existing) {
+        return NextResponse.json(
+          {
+            error: `"${existing.channelTitle}" is already in the default channels list.`,
+          },
+          { status: 409 }
+        );
+      }
+
+      const channel = await prisma.trustedChannel.create({
+        data: {
+          parentId: null,
+          channelId: resolved.channelId,
+          handle: resolved.handle,
+          channelTitle: resolved.channelTitle,
+          channelUrl: resolved.channelUrl,
+          isDefault: true,
+          isActive: true,
+        },
+      });
+
+      // Seed this new admin default channel to existing parents who don't already have it
+      const parents = await prisma.parentUser.findMany({
+        select: { id: true },
+      });
+      if (parents.length > 0) {
+        await prisma.trustedChannel.createMany({
+          data: parents.map((p) => ({
+            parentId: p.id,
+            channelId: resolved.channelId,
+            handle: resolved.handle,
+            channelTitle: resolved.channelTitle,
+            channelUrl: resolved.channelUrl,
+            isDefault: true,
+            isActive: true,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      clearPublicScopeCache();
+      return NextResponse.json({ channel }, { status: 201 });
+    }
+
+    if (action === "EDIT_DEFAULT_CHANNEL") {
+      const id = String(body?.id ?? "");
+      const existing = await prisma.trustedChannel.findFirst({
+        where: { id, parentId: null },
+      });
+      if (!existing) {
+        return NextResponse.json(
+          { error: "Default channel not found." },
+          { status: 404 }
+        );
+      }
+      const nextTitle =
+        typeof body?.channelTitle === "string" && body.channelTitle.trim()
+          ? body.channelTitle.trim().slice(0, 100)
+          : existing.channelTitle;
+      const channel = await prisma.trustedChannel.update({
+        where: { id },
+        data: { channelTitle: nextTitle },
+      });
+      clearPublicScopeCache();
+      return NextResponse.json({ channel });
+    }
+
+    if (action === "TOGGLE_DEFAULT_CHANNEL") {
+      const id = String(body?.id ?? "");
+      const isActive = Boolean(body?.isActive);
+      const existing = await prisma.trustedChannel.findFirst({
+        where: { id, parentId: null },
+      });
+      if (!existing) {
+        return NextResponse.json(
+          { error: "Default channel not found." },
+          { status: 404 }
+        );
+      }
+      const channel = await prisma.trustedChannel.update({
+        where: { id },
+        data: { isActive },
+      });
+      clearPublicScopeCache();
+      return NextResponse.json({ channel });
+    }
+
+    if (action === "DELETE_DEFAULT_CHANNEL") {
+      const id = String(body?.id ?? "");
+      await prisma.trustedChannel.deleteMany({
+        where: { id, parentId: null },
+      });
+      clearPublicScopeCache();
+      return NextResponse.json({ deleted: true });
+    }
+
     return NextResponse.json({ error: "Unknown admin action." }, { status: 400 });
-  } catch {
-    return NextResponse.json(
-      { error: "Failed to apply admin control change." },
-      { status: 400 }
-    );
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to apply admin control change.";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

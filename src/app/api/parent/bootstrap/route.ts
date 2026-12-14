@@ -41,27 +41,36 @@ export async function GET(req: NextRequest) {
     })
     .catch(() => {});
 
-  const [scheduleRows, videos, rules, todayLogs, trustedChannels] =
-    await Promise.all([
-      prisma.weeklySchedule.findMany({ where: { parentId: user.id } }),
-      prisma.video.findMany({
-        where: { parentId: user.id },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.blocklistRule.findMany({
-        where: { parentId: user.id },
-        orderBy: { createdAt: "desc" },
-      }),
-      prisma.watchLog.findMany({
-        where: { parentId: user.id, watchDate },
-        include: { video: true },
-        orderBy: { watchedAt: "desc" },
-      }),
-      prisma.trustedChannel.findMany({
-        where: { parentId: user.id },
-        orderBy: { createdAt: "desc" },
-      }),
-    ]);
+  const [
+    scheduleRows,
+    videos,
+    rules,
+    todayLogs,
+    trustedChannels,
+    defaultChannelsCount,
+  ] = await Promise.all([
+    prisma.weeklySchedule.findMany({ where: { parentId: user.id } }),
+    prisma.video.findMany({
+      where: { parentId: user.id },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.blocklistRule.findMany({
+      where: { parentId: user.id },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.watchLog.findMany({
+      where: { parentId: user.id, watchDate },
+      include: { video: true },
+      orderBy: { watchedAt: "desc" },
+    }),
+    prisma.trustedChannel.findMany({
+      where: { parentId: user.id },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.trustedChannel.count({
+      where: { parentId: null, isActive: true },
+    }),
+  ]);
 
   const byDay = new Map(scheduleRows.map((r) => [r.dayOfWeek, r]));
   const schedules = DAYS_OF_WEEK.map((day) => {
@@ -140,6 +149,7 @@ export async function GET(req: NextRequest) {
     schedules,
     videos: annotatedVideos,
     trustedChannels,
+    defaultChannelsCount,
     maxTrustedChannels: MAX_TRUSTED_CHANNELS,
     rules,
     watchSummary: {

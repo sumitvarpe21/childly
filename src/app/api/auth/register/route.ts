@@ -93,6 +93,10 @@ export async function POST(req: NextRequest) {
 
     const starter = buildStarterSeedData();
     const passwordHash = hashPassword(password);
+    const defaultChannels = await prisma.trustedChannel.findMany({
+      where: { parentId: null, isActive: true },
+      orderBy: { createdAt: "asc" },
+    });
 
     const createParentAtomic = () =>
       prisma.parentUser.create({
@@ -112,6 +116,22 @@ export async function POST(req: NextRequest) {
           blockRules: {
             createMany: { data: starter.blockRules },
           },
+          ...(defaultChannels.length > 0
+            ? {
+                trustedChannels: {
+                  createMany: {
+                    data: defaultChannels.map((ch) => ({
+                      channelId: ch.channelId,
+                      handle: ch.handle,
+                      channelTitle: ch.channelTitle,
+                      channelUrl: ch.channelUrl,
+                      isDefault: true,
+                      isActive: true,
+                    })),
+                  },
+                },
+              }
+            : {}),
         },
       });
 

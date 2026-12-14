@@ -207,7 +207,7 @@ export async function fetchShortsForTrustedChannels(params: {
   if (channels.length === 0) return [];
 
   const batches = await Promise.all(
-    channels.slice(0, MAX_TRUSTED_CHANNELS).map((ch) =>
+    channels.slice(0, 20).map((ch) =>
       fetchSingleChannelShorts(ch, theme)
     )
   );

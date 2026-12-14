@@ -72,10 +72,15 @@ interface PublicScopeSnapshot {
   schedules: Array<ScheduleFilterConfig & { dayOfWeek: string }>;
   videos: FilterableVideo[];
   blockRules: ActiveBlockRule[];
+  trustedChannels: StoredTrustedChannel[];
 }
 
 let publicScopeCache: PublicScopeSnapshot | null = null;
 const PUBLIC_SCOPE_TTL_MS = 60 * 1000;
+
+export function clearPublicScopeCache() {
+  publicScopeCache = null;
+}
 
 async function getPublicDefaultScope(): Promise<PublicScopeSnapshot> {
   if (
@@ -87,7 +92,7 @@ async function getPublicDefaultScope(): Promise<PublicScopeSnapshot> {
   }
 
   await ensurePublicDefaultSeeded();
-  const [schedules, videos, blockRules] = await Promise.all([
+  const [schedules, videos, blockRules, trustedChannels] = await Promise.all([
     prisma.weeklySchedule.findMany({ where: { parentId: null } }),
     prisma.video.findMany({
       where: { parentId: null },
@@ -96,6 +101,17 @@ async function getPublicDefaultScope(): Promise<PublicScopeSnapshot> {
     prisma.blocklistRule.findMany({
       where: { parentId: null, isActive: true },
     }),
+    prisma.trustedChannel.findMany({
+      where: { parentId: null, isActive: true },
+      select: {
+        id: true,
+        channelId: true,
+        handle: true,
+        channelTitle: true,
+        channelUrl: true,
+      },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
 
   publicScopeCache = {
@@ -103,6 +119,7 @@ async function getPublicDefaultScope(): Promise<PublicScopeSnapshot> {
     schedules,
     videos,
     blockRules,
+    trustedChannels,
   };
   return publicScopeCache;
 }
@@ -168,7 +185,7 @@ export async function buildKidsFeedData(params: {
         orderBy: { watchedAt: "desc" },
       }),
       prisma.trustedChannel.findMany({
-        where: { parentId: activeParentId },
+        where: { parentId: activeParentId, isActive: true },
         select: {
           id: true,
           channelId: true,
@@ -195,6 +212,7 @@ export async function buildKidsFeedData(params: {
     schedule = snap.schedules.find((s) => s.dayOfWeek === effectiveDay) ?? null;
     allVideos = snap.videos;
     blockRules = snap.blockRules;
+    trustedChannels = snap.trustedChannels;
   }
 
   const eligibleCatalog = getEligibleVideosForDay(

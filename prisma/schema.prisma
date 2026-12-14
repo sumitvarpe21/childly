@@ -52,14 +52,16 @@ model RateLimitBucket {
 }
 
 model TrustedChannel {
-  id           String     @id @default(cuid())
-  parentId     String
-  parent       ParentUser @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  id           String      @id @default(cuid())
+  parentId     String?
+  parent       ParentUser? @relation(fields: [parentId], references: [id], onDelete: Cascade)
   channelId    String?
   handle       String?
   channelTitle String
   channelUrl   String
-  createdAt    DateTime   @default(now())
+  isDefault    Boolean     @default(false)
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
 
   @@unique([parentId, channelUrl])
   @@index([parentId])

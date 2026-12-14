@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
     globalSchedules,
     globalBlockRules,
     globalVideos,
+    globalTrustedChannels,
     livePools,
     recentWatchLogs,
     liveSessions,
@@ -75,6 +76,10 @@ export async function GET(req: NextRequest) {
       where: { parentId: null },
       orderBy: { createdAt: "desc" },
       take: 60,
+    }),
+    prisma.trustedChannel.findMany({
+      where: { parentId: null },
+      orderBy: { createdAt: "desc" },
     }),
     prisma.liveDiscoveryPool.findMany({
       orderBy: { updatedAt: "desc" },
@@ -156,6 +161,7 @@ export async function GET(req: NextRequest) {
     globalSchedules: formattedSchedules,
     globalBlockRules,
     globalVideos,
+    globalTrustedChannels,
     livePools: formattedPools,
     recentWatchLogs,
   });

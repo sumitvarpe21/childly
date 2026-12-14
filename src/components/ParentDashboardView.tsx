@@ -19,6 +19,8 @@ import {
   ShieldCheck,
   ExternalLink,
   MailCheck,
+  Pencil,
+  RefreshCw,
 } from "lucide-react";
 import {
   CHARACTER_THEMES,
@@ -58,6 +60,8 @@ interface TrustedChannelItem {
   handle: string | null;
   channelTitle: string;
   channelUrl: string;
+  isDefault?: boolean;
+  isActive?: boolean;
   createdAt: string;
 }
 
@@ -123,15 +127,21 @@ export function ParentDashboardView() {
     []
   );
   const [maxTrustedChannels, setMaxTrustedChannels] = useState(5);
+  const [defaultChannelsCount, setDefaultChannelsCount] = useState(0);
   const [rules, setRules] = useState<BlockRuleItem[]>([]);
   const [watchSummary, setWatchSummary] = useState<WatchSummary | null>(null);
 
   // Settings form state
   const [newPinInput, setNewPinInput] = useState("");
 
-  // Add trusted channel form state
+  // Add / edit trusted channel form state
   const [channelInput, setChannelInput] = useState("");
   const [addingChannel, setAddingChannel] = useState(false);
+  const [syncingDefaults, setSyncingDefaults] = useState(false);
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
+  const [editChannelTitle, setEditChannelTitle] = useState("");
+  const [editChannelInput, setEditChannelInput] = useState("");
+  const [savingChannelEdit, setSavingChannelEdit] = useState(false);
 
   // Blocklist form state
   const [ruleType, setRuleType] = useState<"KEYWORD" | "CREATOR" | "VIDEO_ID">(
@@ -172,6 +182,7 @@ export function ParentDashboardView() {
       setSchedules(data.schedules ?? []);
       setTrustedChannels(data.trustedChannels ?? []);
       setMaxTrustedChannels(data.maxTrustedChannels ?? 5);
+      setDefaultChannelsCount(data.defaultChannelsCount ?? 0);
       setRules(data.rules ?? []);
       setWatchSummary(data.watchSummary ?? null);
     } finally {
@@ -330,6 +341,79 @@ export function ParentDashboardView() {
       return;
     }
     showToast("ok", "Channel removed from your trusted list.");
+  }
+
+  async function handleSyncDefaultChannels() {
+    if (syncingDefaults) return;
+    setSyncingDefaults(true);
+    try {
+      const res = await fetch("/api/channels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "SYNC_DEFAULTS" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Could not sync default channels.");
+        return;
+      }
+      setTrustedChannels(data.channels ?? []);
+      showToast("ok", "Synced Admin default channels into your editable list.");
+    } finally {
+      setSyncingDefaults(false);
+    }
+  }
+
+  async function handleToggleChannelActive(ch: TrustedChannelItem) {
+    const nextActive = ch.isActive === false;
+    setTrustedChannels((prev) =>
+      prev.map((item) =>
+        item.id === ch.id ? { ...item, isActive: nextActive } : item
+      )
+    );
+    const res = await fetch(`/api/channels/${ch.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isActive: nextActive }),
+    });
+    if (!res.ok) {
+      loadBootstrap();
+      showToast("err", "Could not update channel status.");
+      return;
+    }
+    showToast("ok", nextActive ? "Channel activated." : "Channel paused.");
+  }
+
+  async function handleSaveChannelEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingChannelId || savingChannelEdit) return;
+    setSavingChannelEdit(true);
+    try {
+      const res = await fetch(`/api/channels/${editingChannelId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelTitle: editChannelTitle.trim(),
+          ...(editChannelInput.trim()
+            ? { channelInput: editChannelInput.trim() }
+            : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast("err", data.error || "Could not update channel.");
+        return;
+      }
+      setTrustedChannels((prev) =>
+        prev.map((item) => (item.id === editingChannelId ? data.channel : item))
+      );
+      setEditingChannelId(null);
+      setEditChannelTitle("");
+      setEditChannelInput("");
+      showToast("ok", "Channel updated.");
+    } finally {
+      setSavingChannelEdit(false);
+    }
   }
 
   async function handleSendEmailVerification() {
@@ -522,6 +606,11 @@ export function ParentDashboardView() {
     );
   }
 
+  const customChannelsCount = trustedChannels.filter((c) => !c.isDefault).length;
+  const activeChannelsCount = trustedChannels.filter(
+    (c) => c.isActive !== false
+  ).length;
+
   return (
     <div className="flex min-h-screen flex-col bg-[#FFFBF2]">
       {toast && (
@@ -565,7 +654,7 @@ export function ParentDashboardView() {
                 {settings?.testDayOverride && " (Simulated)"} •{" "}
                 {loadingData
                   ? "Loading..."
-                  : `${trustedChannels.length}/${maxTrustedChannels} trusted channels`}
+                  : `${activeChannelsCount} active trusted channel(s)`}
               </p>
             </div>
           </div>
@@ -774,7 +863,7 @@ export function ParentDashboardView() {
           {[
             {
               key: "channels" as const,
-              label: `Trusted Channels (${trustedChannels.length}/${maxTrustedChannels})`,
+              label: `Trusted Channels (${trustedChannels.length})`,
               icon: ShieldCheck,
             },
             {
@@ -813,7 +902,7 @@ export function ParentDashboardView() {
           })}
         </div>
 
-        {/* TAB 1: TRUSTED YOUTUBE CHANNELS (UP TO 5) */}
+        {/* TAB 1: TRUSTED YOUTUBE CHANNELS (ADMIN DEFAULTS + UP TO 5 CUSTOM) */}
         {activeTab === "channels" && (
           <div className="space-y-6">
             <div className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
@@ -821,43 +910,58 @@ export function ParentDashboardView() {
                 <div>
                   <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
                     <Youtube className="h-5 w-5 text-red-600" />
-                    Trusted YouTube Channels ({trustedChannels.length}/
-                    {maxTrustedChannels})
+                    Trusted YouTube Channels ({activeChannelsCount} active •{" "}
+                    {customChannelsCount}/{maxTrustedChannels} custom added)
                   </h2>
                   <p className="mt-1 text-xs text-stone-600">
-                    Add up to {maxTrustedChannels} YouTube channels your child
-                    is allowed to watch. Paste a channel link (
+                    Includes Admin default channels (which you can freely edit,
+                    pause, or remove) plus up to {maxTrustedChannels} custom
+                    YouTube channels you add yourself via link (
                     <code className="rounded bg-stone-100 px-1 py-0.5 text-[11px]">
                       youtube.com/@DeepthiAcademy
                     </code>
-                    ), a handle (
-                    <code className="rounded bg-stone-100 px-1 py-0.5 text-[11px]">
-                      @SanskarStories
-                    </code>
-                    ), or any YouTube Short link to auto-detect its channel.
+                    ), handle, or Short URL.
                   </p>
                 </div>
 
-                {settings && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleUpdateSettings({
-                        trustedChannelsOnly: !settings.trustedChannelsOnly,
-                      })
-                    }
-                    className={`inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-bold transition ${
-                      settings.trustedChannelsOnly
-                        ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
-                        : "border-stone-200 bg-stone-50 text-stone-700 hover:bg-amber-50"
-                    }`}
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    {settings.trustedChannelsOnly
-                      ? "Strict Mode: Trusted Channels Only (ON)"
-                      : "Strict Mode: Trusted Channels Only (OFF)"}
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {defaultChannelsCount > 0 && (
+                    <button
+                      type="button"
+                      disabled={syncingDefaults}
+                      onClick={handleSyncDefaultChannels}
+                      className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${syncingDefaults ? "animate-spin" : ""}`}
+                      />
+                      {syncingDefaults
+                        ? "Syncing..."
+                        : `Load Admin Defaults (${defaultChannelsCount})`}
+                    </button>
+                  )}
+
+                  {settings && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleUpdateSettings({
+                          trustedChannelsOnly: !settings.trustedChannelsOnly,
+                        })
+                      }
+                      className={`inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-bold transition ${
+                        settings.trustedChannelsOnly
+                          ? "border-emerald-600 bg-emerald-600 text-white shadow-sm"
+                          : "border-stone-200 bg-stone-50 text-stone-700 hover:bg-amber-50"
+                      }`}
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      {settings.trustedChannelsOnly
+                        ? "Strict Mode: Trusted Channels Only (ON)"
+                        : "Strict Mode: Trusted Channels Only (OFF)"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <form
@@ -870,12 +974,12 @@ export function ParentDashboardView() {
                   value={channelInput}
                   disabled={
                     addingChannel ||
-                    trustedChannels.length >= maxTrustedChannels
+                    customChannelsCount >= maxTrustedChannels
                   }
                   onChange={(e) => setChannelInput(e.target.value)}
                   placeholder={
-                    trustedChannels.length >= maxTrustedChannels
-                      ? `Limit of ${maxTrustedChannels} trusted channels reached — remove one to add another`
+                    customChannelsCount >= maxTrustedChannels
+                      ? `Limit of ${maxTrustedChannels} custom channels reached — edit or remove a custom channel`
                       : "e.g. @DeepthiAcademy or https://www.youtube.com/@DeepthiAcademy or Short URL"
                   }
                   className="min-w-[240px] flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 outline-none focus:border-amber-500 disabled:opacity-60"
@@ -885,14 +989,14 @@ export function ParentDashboardView() {
                   disabled={
                     addingChannel ||
                     !channelInput.trim() ||
-                    trustedChannels.length >= maxTrustedChannels
+                    customChannelsCount >= maxTrustedChannels
                   }
                   className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-amber-600 disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" />
                   {addingChannel
                     ? "Verifying Channel..."
-                    : `Add Channel (${trustedChannels.length}/${maxTrustedChannels})`}
+                    : `Add Custom Channel (${customChannelsCount}/${maxTrustedChannels})`}
                 </button>
               </form>
             </div>
@@ -904,55 +1008,161 @@ export function ParentDashboardView() {
                   No Trusted Channels Added Yet
                 </h3>
                 <p className="mx-auto mt-1 max-w-md text-xs text-stone-600">
-                  Add up to {maxTrustedChannels} kid-safe YouTube channels above.
-                  Until you add channels or enable Strict Mode, Kids Mode plays
-                  YouTube Shorts filtered by your weekly schedule &amp;
-                  blocklist.
+                  Add up to {maxTrustedChannels} custom YouTube channels above
+                  {defaultChannelsCount > 0
+                    ? " or click Load Admin Defaults to import starter channels."
+                    : ". Until then, Kids Mode filters Shorts using your weekly schedule & blocklist."}
                 </p>
               </div>
             ) : (
               <div className="grid gap-3 md:grid-cols-2">
-                {trustedChannels.map((ch) => (
-                  <div
-                    key={ch.id}
-                    className="flex items-center justify-between gap-3 rounded-3xl border border-stone-200 bg-white p-4 shadow-sm"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
-                          <Youtube className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <h3 className="truncate text-sm font-bold text-stone-900">
-                            {ch.channelTitle}
-                          </h3>
-                          <p className="truncate text-[11px] text-stone-500">
-                            {ch.handle || ch.channelId || "YouTube Channel"}
-                          </p>
-                        </div>
-                      </div>
-                      <a
-                        href={ch.channelUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:underline"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        View channel on YouTube
-                      </a>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteChannel(ch.id)}
-                      aria-label={`Remove ${ch.channelTitle}`}
-                      className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                {trustedChannels.map((ch) => {
+                  const isEditing = editingChannelId === ch.id;
+                  const isPaused = ch.isActive === false;
+                  return (
+                    <div
+                      key={ch.id}
+                      className={`rounded-3xl border bg-white p-4 shadow-sm ${
+                        isPaused
+                          ? "border-stone-200 opacity-75"
+                          : "border-stone-200"
+                      }`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      Remove
-                    </button>
-                  </div>
-                ))}
+                      {isEditing ? (
+                        <form
+                          onSubmit={handleSaveChannelEdit}
+                          className="space-y-2.5"
+                        >
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-stone-600">
+                              Channel Display Name
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={editChannelTitle}
+                              onChange={(e) =>
+                                setEditChannelTitle(e.target.value)
+                              }
+                              className="w-full rounded-xl border border-amber-300 bg-stone-50 px-3 py-1.5 text-xs font-semibold text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-bold text-stone-600">
+                              Replace Channel URL / @handle (optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={editChannelInput}
+                              onChange={(e) =>
+                                setEditChannelInput(e.target.value)
+                              }
+                              placeholder="Leave blank to keep current channel link"
+                              className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs text-stone-900"
+                            />
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="submit"
+                              disabled={savingChannelEdit}
+                              className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50"
+                            >
+                              {savingChannelEdit ? "Saving..." : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingChannelId(null)}
+                              className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  ch.isDefault
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-indigo-100 text-indigo-800"
+                                }`}
+                              >
+                                {ch.isDefault ? "Admin Default" : "Custom"}
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  isPaused
+                                    ? "bg-stone-200 text-stone-600"
+                                    : "bg-emerald-100 text-emerald-800"
+                                }`}
+                              >
+                                {isPaused ? "Paused" : "Active"}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
+                                <Youtube className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0">
+                                <h3 className="truncate text-sm font-bold text-stone-900">
+                                  {ch.channelTitle}
+                                </h3>
+                                <p className="truncate text-[11px] text-stone-500">
+                                  {ch.handle ||
+                                    ch.channelId ||
+                                    "YouTube Channel"}
+                                </p>
+                              </div>
+                            </div>
+                            <a
+                              href={ch.channelUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 hover:underline"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              View channel on YouTube
+                            </a>
+                          </div>
+
+                          <div className="flex shrink-0 flex-col gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingChannelId(ch.id);
+                                setEditChannelTitle(ch.channelTitle);
+                                setEditChannelInput("");
+                              }}
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[11px] font-bold text-stone-700 hover:bg-amber-50"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleChannelActive(ch)}
+                              className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-stone-700 hover:bg-stone-50"
+                            >
+                              {isPaused ? "Activate" : "Pause"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteChannel(ch.id)}
+                              aria-label={`Remove ${ch.channelTitle}`}
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

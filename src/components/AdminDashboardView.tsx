@@ -21,6 +21,9 @@ import {
   SlidersHorizontal,
   Trash2,
   Users,
+  Youtube,
+  Pencil,
+  ExternalLink,
 } from "lucide-react";
 import { DAY_LABELS, DAYS_OF_WEEK } from "@/lib/constants";
 import { ChildlyLogo } from "./ChildlyLogo";
@@ -67,6 +70,16 @@ interface GlobalVideo {
   theme: string;
   language: string;
   approvalStatus: string;
+}
+
+interface GlobalTrustedChannel {
+  id: string;
+  channelId: string | null;
+  handle: string | null;
+  channelTitle: string;
+  channelUrl: string;
+  isActive: boolean;
+  createdAt: string;
 }
 
 interface LivePoolRow {
@@ -125,6 +138,7 @@ interface AdminOverviewData {
   globalSettings: GlobalSettings | null;
   globalBlockRules: GlobalBlockRule[];
   globalVideos: GlobalVideo[];
+  globalTrustedChannels: GlobalTrustedChannel[];
   livePools: LivePoolRow[];
   recentWatchLogs: WatchLogRow[];
 }
@@ -165,6 +179,12 @@ export function AdminDashboardView() {
 
   // Global guest settings form
   const [guestPinDraft, setGuestPinDraft] = useState("1234");
+
+  // Default trusted channels form
+  const [defaultChannelInput, setDefaultChannelInput] = useState("");
+  const [addingDefaultChannel, setAddingDefaultChannel] = useState(false);
+  const [editingDefaultId, setEditingDefaultId] = useState<string | null>(null);
+  const [editingDefaultTitle, setEditingDefaultTitle] = useState("");
 
   const flashBanner = (kind: "ok" | "err", text: string) => {
     setStatusBanner({ kind, text });
@@ -1100,6 +1120,191 @@ export function AdminDashboardView() {
                       >
                         Clear
                       </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Global Default Trusted YouTube Channels */}
+            <section className="rounded-3xl border border-amber-200/80 bg-white p-5 shadow-sm lg:col-span-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-extrabold text-stone-900">
+                    <Youtube className="h-4 w-4 text-red-600" />
+                    Default Trusted YouTube Channels (
+                    {data?.globalTrustedChannels?.length ?? 0})
+                  </h2>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Default channels appear in Guest Demo mode and are seeded to
+                    new &amp; existing parents (parents can edit, pause, or
+                    remove them and still add up to 5 custom channels).
+                  </p>
+                </div>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!defaultChannelInput.trim() || addingDefaultChannel) return;
+                  setAddingDefaultChannel(true);
+                  try {
+                    await runControlAction(
+                      {
+                        action: "ADD_DEFAULT_CHANNEL",
+                        channelInput: defaultChannelInput.trim(),
+                      },
+                      "Added default YouTube channel & synced to parents."
+                    );
+                    setDefaultChannelInput("");
+                  } finally {
+                    setAddingDefaultChannel(false);
+                  }
+                }}
+                className="mt-4 flex flex-wrap gap-2"
+              >
+                <input
+                  type="text"
+                  value={defaultChannelInput}
+                  disabled={addingDefaultChannel}
+                  onChange={(e) => setDefaultChannelInput(e.target.value)}
+                  placeholder="Paste YouTube channel URL, @handle, or Short link (e.g. @DeepthiAcademy)"
+                  required
+                  className="min-w-[240px] flex-1 rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs outline-none focus:border-amber-400 focus:bg-white disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={addingDefaultChannel || !defaultChannelInput.trim()}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-amber-500 px-4 py-2 text-xs font-bold text-white hover:bg-amber-600 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {addingDefaultChannel
+                    ? "Verifying..."
+                    : "Add Default Channel"}
+                </button>
+              </form>
+
+              {(data?.globalTrustedChannels?.length ?? 0) === 0 ? (
+                <p className="mt-3 text-xs text-stone-500">
+                  No default trusted channels configured yet.
+                </p>
+              ) : (
+                <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {data?.globalTrustedChannels.map((ch) => (
+                    <div
+                      key={ch.id}
+                      className="rounded-2xl border border-stone-200 bg-stone-50 p-3"
+                    >
+                      {editingDefaultId === ch.id ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            await runControlAction(
+                              {
+                                action: "EDIT_DEFAULT_CHANNEL",
+                                id: ch.id,
+                                channelTitle: editingDefaultTitle,
+                              },
+                              "Updated default channel title."
+                            );
+                            setEditingDefaultId(null);
+                          }}
+                          className="space-y-2"
+                        >
+                          <input
+                            type="text"
+                            required
+                            value={editingDefaultTitle}
+                            onChange={(e) =>
+                              setEditingDefaultTitle(e.target.value)
+                            }
+                            className="w-full rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                          />
+                          <div className="flex gap-1.5">
+                            <button
+                              type="submit"
+                              className="rounded-lg bg-stone-900 px-2.5 py-1 text-[10px] font-bold text-white"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingDefaultId(null)}
+                              className="rounded-lg bg-stone-200 px-2.5 py-1 text-[10px] font-bold text-stone-700"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-stone-900">
+                              {ch.channelTitle}
+                            </p>
+                            <p className="truncate text-[10px] text-stone-500">
+                              {ch.handle || ch.channelId || "YouTube"}
+                            </p>
+                            <a
+                              href={ch.channelUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 hover:underline"
+                            >
+                              <ExternalLink className="h-2.5 w-2.5" />
+                              Open
+                            </a>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingDefaultId(ch.id);
+                                setEditingDefaultTitle(ch.channelTitle);
+                              }}
+                              title="Edit title"
+                              className="rounded-lg p-1 text-stone-500 hover:bg-stone-200 hover:text-stone-900"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runControlAction(
+                                  {
+                                    action: "TOGGLE_DEFAULT_CHANNEL",
+                                    id: ch.id,
+                                    isActive: !ch.isActive,
+                                  },
+                                  "Updated default channel status."
+                                )
+                              }
+                              className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+                                ch.isActive
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-stone-200 text-stone-600"
+                              }`}
+                            >
+                              {ch.isActive ? "Active" : "Paused"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runControlAction(
+                                  {
+                                    action: "DELETE_DEFAULT_CHANNEL",
+                                    id: ch.id,
+                                  },
+                                  "Removed default channel."
+                                )
+                              }
+                              className="rounded-lg p-1 text-stone-400 hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
