@@ -1,4 +1,4 @@
-import { ensurePublicDefaultSeeded } from "./auth";
+import { DemoPrefs, ensurePublicDefaultSeeded } from "./auth";
 import {
   DayOfWeek,
   getLocalDateKey,
@@ -133,6 +133,7 @@ export async function buildKidsFeedData(params: {
   isTestDayOverride: boolean;
   includeLiveDiscovery: boolean;
   excludeIds?: Set<string>;
+  demoPrefs?: DemoPrefs | null;
 }): Promise<KidsFeedPayload> {
   const {
     accountUserId,
@@ -140,6 +141,7 @@ export async function buildKidsFeedData(params: {
     isTestDayOverride,
     includeLiveDiscovery,
     excludeIds = new Set<string>(),
+    demoPrefs = null,
   } = params;
 
   let activeParentId: string | null = null;
@@ -225,10 +227,22 @@ export async function buildKidsFeedData(params: {
   } else {
     // Public visitors use 60s cached catalog + zero WatchLog DB queries (tracked in browser localStorage/cookie)
     const snap = await getPublicDefaultScope();
-    schedule = snap.schedules.find((s) => s.dayOfWeek === effectiveDay) ?? null;
+    const rawSchedule =
+      snap.schedules.find((s) => s.dayOfWeek === effectiveDay) ?? null;
+    schedule =
+      rawSchedule && demoPrefs
+        ? {
+            ...rawSchedule,
+            allowedLanguages: JSON.stringify(demoPrefs.allowedLanguages),
+          }
+        : rawSchedule;
     allVideos = snap.videos;
     blockRules = snap.blockRules;
     trustedChannels = snap.trustedChannels;
+    if (demoPrefs) {
+      trustedChannelsOnly = demoPrefs.trustedChannelsOnly;
+      dailyMinutesLimit = demoPrefs.dailyMinutesLimit;
+    }
   }
 
   const eligibleCatalog = getEligibleVideosForDay(

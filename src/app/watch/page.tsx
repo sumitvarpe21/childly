@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import {
+  getDemoPrefsFromCookies,
   getDeviceTestDayFromCookies,
   getLoggedInAccountFromCookies,
   getRecentSeenFromCookies,
@@ -20,10 +21,11 @@ export const metadata: Metadata = {
 };
 
 export default async function WatchPage() {
-  const [account, deviceTestDay, recentSeenIds] = await Promise.all([
+  const [account, deviceTestDay, recentSeenIds, demoPrefs] = await Promise.all([
     getLoggedInAccountFromCookies(),
     getDeviceTestDayFromCookies(),
     getRecentSeenFromCookies(),
+    getDemoPrefsFromCookies(),
   ]);
 
   const effectiveDay = deviceTestDay ?? getDayOfWeekFromDate();
@@ -35,6 +37,7 @@ export default async function WatchPage() {
     isTestDayOverride: Boolean(deviceTestDay),
     includeLiveDiscovery: false,
     excludeIds: recentSeenIds,
+    demoPrefs: account ? null : demoPrefs,
   });
 
   return <KidsFeedView initialFeed={initialFeed} />;

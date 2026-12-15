@@ -18,13 +18,17 @@ import {
   MessageSquareHeart,
   ChevronUp,
 } from "lucide-react";
-import { ChildlyLogo } from "@/components/ChildlyLogo";
+import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
+import { TryDemoTrigger } from "@/components/TryDemoTrigger";
+import { prisma } from "@/lib/prisma";
 import {
   DAY_LABELS,
   DAYS_OF_WEEK,
   DEFAULT_WEEKLY_MAP,
 } from "@/lib/constants";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: {
@@ -37,44 +41,23 @@ export const metadata: Metadata = {
   },
 };
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  let defaultChannelTitles: string[] = [];
+  try {
+    const defaults = await prisma.trustedChannel.findMany({
+      where: { parentId: null, isActive: true },
+      orderBy: { createdAt: "asc" },
+      select: { channelTitle: true },
+      take: 6,
+    });
+    defaultChannelTitles = defaults.map((ch) => ch.channelTitle);
+  } catch {
+    defaultChannelTitles = [];
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40 text-stone-900">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-amber-200/70 bg-[#FFFBF2]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <ChildlyLogo size="md" />
-
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/pricing"
-              className="hidden rounded-full px-3 py-2 text-xs font-bold text-stone-600 transition hover:bg-amber-50 hover:text-amber-800 sm:inline-flex"
-            >
-              Pricing
-            </Link>
-            <Link
-              href="/contact"
-              className="hidden rounded-full px-3 py-2 text-xs font-bold text-stone-600 transition hover:bg-amber-50 hover:text-amber-800 sm:inline-flex"
-            >
-              Contact
-            </Link>
-            <Link
-              href="/parent"
-              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-4 py-2 text-xs font-bold text-stone-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"
-            >
-              <Lock className="h-3.5 w-3.5 text-amber-600" />
-              Parent Login
-            </Link>
-            <Link
-              href="/watch"
-              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-amber-600 hover:to-orange-600"
-            >
-              <Play className="h-3.5 w-3.5 fill-white" />
-              Kids Mode
-            </Link>
-          </div>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main className="mx-auto max-w-5xl px-4 pb-16 pt-10 md:pt-14">
         {/* Hero */}
@@ -97,14 +80,7 @@ export default function LandingPage() {
           </p>
 
           <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/watch"
-              className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 px-6 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:from-amber-600 hover:to-orange-600"
-            >
-              <Play className="h-4 w-4 fill-white" />
-              Try Demo Kids Feed
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+            <TryDemoTrigger defaultChannelTitles={defaultChannelTitles} />
             <Link
               href="/parent"
               className="inline-flex items-center gap-2 rounded-2xl border border-stone-200 bg-white px-6 py-3.5 text-sm font-bold text-stone-800 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"

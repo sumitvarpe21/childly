@@ -32,6 +32,7 @@ import {
   verifyRazorpayPaymentSignature,
 } from "../billing";
 import { buildStarterSeedData } from "../seed-data";
+import { parseDemoPrefsCookie } from "../auth";
 import {
   evaluateVideoEligibility,
   getEligibleVideosForDay,
@@ -477,4 +478,39 @@ test("Razorpay signature verification and plan expiry calculation work accuratel
   const t0 = 1_700_000_000_000;
   const expiry = computePlanExpiry(null, "PRO_MONTHLY", t0);
   assert.equal(expiry.getTime(), t0 + 30 * 24 * 60 * 60 * 1000);
+});
+
+test("parseDemoPrefsCookie validates, normalizes, and clamps demo onboarding prefs", () => {
+  assert.equal(parseDemoPrefsCookie(undefined), null);
+  assert.equal(parseDemoPrefsCookie("{bad-json"), null);
+  assert.equal(parseDemoPrefsCookie(JSON.stringify({ name: "   " })), null);
+
+  const valid = parseDemoPrefsCookie(
+    JSON.stringify({
+      name: "Priya",
+      email: "  PRIYA@Example.COM ",
+      childAgeGroup: "7–9 yrs",
+      allowedLanguages: ["marathi", "INVALID", "english"],
+      trustedChannelsOnly: true,
+      dailyMinutesLimit: 30,
+    })
+  );
+  assert.deepEqual(valid, {
+    name: "Priya",
+    email: "priya@example.com",
+    childAgeGroup: "7–9 yrs",
+    allowedLanguages: ["MARATHI", "ENGLISH"],
+    trustedChannelsOnly: true,
+    dailyMinutesLimit: 30,
+  });
+
+  const outOfRange = parseDemoPrefsCookie(
+    JSON.stringify({
+      name: "Aarav Dad",
+      allowedLanguages: [],
+      dailyMinutesLimit: 999,
+    })
+  );
+  assert.deepEqual(outOfRange?.allowedLanguages, ["MARATHI", "HINDI", "ENGLISH"]);
+  assert.equal(outOfRange?.dailyMinutesLimit, 0);
 });

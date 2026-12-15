@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
-import { DAYS_OF_WEEK, DayOfWeek } from "./constants";
+import { DAYS_OF_WEEK, DayOfWeek, LANGUAGES } from "./constants";
 import { prisma } from "./prisma";
 import { runChildlySeed } from "./seed-data";
 
@@ -9,6 +9,43 @@ export const ACCOUNT_COOKIE_NAME = "childly_account_session";
 export const PIN_COOKIE_NAME = "childly_parent_pin_session";
 export const DEVICE_TEST_DAY_COOKIE = "childly_test_day";
 export const RECENT_SEEN_COOKIE = "childly_recent_seen";
+export const DEMO_PREFS_COOKIE = "childly_demo_prefs";
+
+export interface DemoPrefs {
+  name: string;
+  email: string;
+  childAgeGroup: string;
+  allowedLanguages: string[];
+  trustedChannelsOnly: boolean;
+  dailyMinutesLimit: number;
+}
+
+export function parseDemoPrefsCookie(raw: string | undefined): DemoPrefs | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DemoPrefs>;
+    const name = String(parsed.name ?? "").trim();
+    if (!name) return null;
+    const langs = Array.isArray(parsed.allowedLanguages)
+      ? parsed.allowedLanguages
+          .map((l) => String(l).toUpperCase())
+          .filter((l) => LANGUAGES.includes(l as (typeof LANGUAGES)[number]))
+      : [];
+    const mins = Math.floor(Number(parsed.dailyMinutesLimit ?? 0));
+    return {
+      name: name.slice(0, 80),
+      email: String(parsed.email ?? "").trim().toLowerCase(),
+      childAgeGroup: String(parsed.childAgeGroup ?? "").trim().slice(0, 20),
+      allowedLanguages:
+        langs.length > 0 ? langs : ["MARATHI", "HINDI", "ENGLISH"],
+      trustedChannelsOnly: Boolean(parsed.trustedChannelsOnly),
+      dailyMinutesLimit:
+        Number.isFinite(mins) && mins >= 0 && mins <= 240 ? mins : 0,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function getSecret(): string {
   return process.env.CHILDLY_SESSION_SECRET || "childly-local-dev-secret";
@@ -131,6 +168,15 @@ export async function getRecentSeenFromCookies(): Promise<Set<string>> {
       .map((s) => s.trim())
       .filter(Boolean)
   );
+}
+
+export function getDemoPrefsFromRequest(req: NextRequest): DemoPrefs | null {
+  return parseDemoPrefsCookie(req.cookies.get(DEMO_PREFS_COOKIE)?.value);
+}
+
+export async function getDemoPrefsFromCookies(): Promise<DemoPrefs | null> {
+  const cookieStore = await cookies();
+  return parseDemoPrefsCookie(cookieStore.get(DEMO_PREFS_COOKIE)?.value);
 }
 
 export function isPinUnlockedForUser(

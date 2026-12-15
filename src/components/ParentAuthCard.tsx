@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   LogIn,
@@ -29,6 +29,29 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("childly_demo_profile");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        parentName?: string;
+        email?: string;
+      };
+      if (parsed?.parentName) {
+        setName((prev) => prev || parsed.parentName || "");
+        if (parsed.email) {
+          setEmail((prev) => prev || parsed.email || "");
+        }
+        setMode("register");
+        setInfo(
+          "Your 60-second demo preferences are ready — create your Parent Account and verify your email to keep them."
+        );
+      }
+    } catch {
+      // Ignore malformed local demo storage
+    }
+  }, []);
 
   function switchMode(next: AuthMode) {
     setMode(next);

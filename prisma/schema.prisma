@@ -205,3 +205,14 @@ model SubscriptionOrder {
 
   @@index([parentId])
 }
+
+model DemoParentLead {
+  id                  String   @id @default(cuid())
+  parentName          String
+  email               String   @default("")
+  childAgeGroup       String   @default("")
+  allowedLanguages    String   @default("[\"MARATHI\",\"HINDI\",\"ENGLISH\"]")
+  trustedChannelsOnly Boolean  @default(false)
+  dailyMinutesLimit   Int      @default(0)
+  createdAt           DateTime @default(now())
+}

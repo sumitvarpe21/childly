@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDeviceTestDay, getLoggedInAccount } from "@/lib/auth";
+import {
+  getDemoPrefsFromRequest,
+  getDeviceTestDay,
+  getLoggedInAccount,
+} from "@/lib/auth";
 import {
   DAYS_OF_WEEK,
   DayOfWeek,
@@ -28,6 +32,7 @@ export async function GET(req: NextRequest) {
   );
 
   const deviceTestDay = getDeviceTestDay(req);
+  const demoPrefs = account ? null : getDemoPrefsFromRequest(req);
   const effectiveDay =
     deviceTestDay ?? validClientDay ?? getDayOfWeekFromDate();
 
@@ -37,6 +42,7 @@ export async function GET(req: NextRequest) {
     isTestDayOverride: Boolean(deviceTestDay),
     includeLiveDiscovery: true,
     excludeIds,
+    demoPrefs,
   });
 
   return NextResponse.json(payload);

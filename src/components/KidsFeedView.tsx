@@ -170,11 +170,25 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         });
         const data: KidsFeedPayload = await res.json();
         setFeed(data);
-        if (typeof data.dailySecondsWatched === "number") {
+        if (data.isParentLoggedIn) {
+          if (typeof data.dailySecondsWatched === "number") {
+            setSecondsWatchedToday((prev) =>
+              data.limitReached
+                ? Math.max(prev, data.dailySecondsWatched)
+                : data.dailySecondsWatched
+            );
+          }
+        } else {
+          const dateKey = data.watchDate || new Date().toISOString().slice(0, 10);
+          let storedSec = 0;
+          try {
+            const raw = window.localStorage.getItem(`childly_demo_watch_${dateKey}`);
+            storedSec = raw ? Math.max(0, Number.parseInt(raw, 10) || 0) : 0;
+          } catch {
+            storedSec = 0;
+          }
           setSecondsWatchedToday((prev) =>
-            data.limitReached
-              ? Math.max(prev, data.dailySecondsWatched)
-              : data.dailySecondsWatched
+            Math.max(prev, storedSec, data.dailySecondsWatched ?? 0)
           );
         }
 
@@ -352,6 +366,21 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
       .catch(() => {});
   }, [feed?.isParentLoggedIn]);
 
+  // Hydrate demo screen-time watch total from localStorage on initial load
+  useEffect(() => {
+    if (feed?.isParentLoggedIn) return;
+    const dateKey = feed?.watchDate || new Date().toISOString().slice(0, 10);
+    try {
+      const raw = window.localStorage.getItem(`childly_demo_watch_${dateKey}`);
+      const storedSec = raw ? Math.max(0, Number.parseInt(raw, 10) || 0) : 0;
+      if (storedSec > 0) {
+        setSecondsWatchedToday((prev) => Math.max(prev, storedSec));
+      }
+    } catch {
+      // ignore
+    }
+  }, [feed?.isParentLoggedIn, feed?.watchDate]);
+
   // Active daily screen-time ticker (only runs when parent configured dailyMinutesLimit > 0)
   useEffect(() => {
     if (
@@ -366,7 +395,22 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     const timer = setInterval(() => {
       if (isPausedRef.current || document.hidden) return;
       pendingSecondsRef.current += 1;
-      setSecondsWatchedToday((prev) => prev + 1);
+      setSecondsWatchedToday((prev) => {
+        const next = prev + 1;
+        if (!feed?.isParentLoggedIn) {
+          const dateKey =
+            feed?.watchDate || new Date().toISOString().slice(0, 10);
+          try {
+            window.localStorage.setItem(
+              `childly_demo_watch_${dateKey}`,
+              String(next)
+            );
+          } catch {
+            // ignore
+          }
+        }
+        return next;
+      });
       if (pendingSecondsRef.current >= 20) {
         flushPendingWatchSeconds();
       }
@@ -392,6 +436,8 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     loading,
     videos.length,
     flushPendingWatchSeconds,
+    feed?.isParentLoggedIn,
+    feed?.watchDate,
   ]);
 
   const currentVideo = videos[currentIndex] ?? null;

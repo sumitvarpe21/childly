@@ -1,8 +1,6 @@
 import React from "react";
-import Link from "next/link";
-import { Lock, Play } from "lucide-react";
-import { ChildlyLogo } from "./ChildlyLogo";
 import { SiteFooter } from "./SiteFooter";
+import { SiteHeader } from "./SiteHeader";
 
 interface TrustPageShellProps {
   title: string;
@@ -18,31 +16,10 @@ export function TrustPageShell({
   children,
 }: TrustPageShellProps) {
   return (
-    <div className="min-h-screen bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40 text-stone-900">
-      <header className="sticky top-0 z-30 border-b border-amber-200/70 bg-[#FFFBF2]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <ChildlyLogo size="md" />
+    <div className="flex min-h-screen flex-col bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40 text-stone-900">
+      <SiteHeader />
 
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/parent"
-              className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-4 py-2 text-xs font-bold text-stone-700 shadow-sm transition hover:border-amber-300 hover:bg-amber-50"
-            >
-              <Lock className="h-3.5 w-3.5 text-amber-600" />
-              Parent Login
-            </Link>
-            <Link
-              href="/watch"
-              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:from-amber-600 hover:to-orange-600"
-            >
-              <Play className="h-3.5 w-3.5 fill-white" />
-              Kids Mode
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-3xl px-4 py-10">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-10">
         <div className="rounded-3xl border border-amber-200 bg-white p-6 shadow-sm sm:p-8">
           <div className="border-b border-stone-100 pb-5">
             <h1 className="text-2xl font-extrabold tracking-tight text-stone-900 sm:text-3xl">

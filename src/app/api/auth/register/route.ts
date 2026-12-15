@@ -3,6 +3,7 @@ import {
   ACCOUNT_COOKIE_NAME,
   createAccountSessionToken,
   createPinSessionToken,
+  getDemoPrefsFromRequest,
   hashPassword,
   PIN_COOKIE_NAME,
 } from "@/lib/auth";
@@ -92,6 +93,14 @@ export async function POST(req: NextRequest) {
     await recordRateLimitAttempt(rateKeys);
 
     const starter = buildStarterSeedData();
+    const demoPrefs = getDemoPrefsFromRequest(req);
+    const schedulesToCreate =
+      demoPrefs && demoPrefs.allowedLanguages.length > 0
+        ? starter.schedules.map((s) => ({
+            ...s,
+            allowedLanguages: JSON.stringify(demoPrefs.allowedLanguages),
+          }))
+        : starter.schedules;
     const passwordHash = hashPassword(password);
     const defaultChannels = await prisma.trustedChannel.findMany({
       where: { parentId: null, isActive: true },
@@ -107,8 +116,10 @@ export async function POST(req: NextRequest) {
           pinCode,
           emailVerified: false,
           liveDiscoveryEnabled: true,
+          trustedChannelsOnly: demoPrefs ? demoPrefs.trustedChannelsOnly : false,
+          dailyMinutesLimit: demoPrefs ? demoPrefs.dailyMinutesLimit : 0,
           schedules: {
-            createMany: { data: starter.schedules },
+            createMany: { data: schedulesToCreate },
           },
           videos: {
             createMany: { data: starter.videos },
