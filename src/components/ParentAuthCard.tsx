@@ -1,16 +1,16 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import {
   LogIn,
   UserPlus,
-  ArrowLeft,
   ShieldCheck,
   MailCheck,
   KeyRound,
+  Lock,
 } from "lucide-react";
-import { ChildlyLogo } from "./ChildlyLogo";
+import { SiteHeader } from "./SiteHeader";
+import { SiteFooter } from "./SiteFooter";
 
 interface ParentAuthCardProps {
   onSuccess: () => void;
@@ -220,32 +220,29 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40 p-4">
-      <div className="w-full max-w-md rounded-3xl border border-amber-200 bg-white p-6 shadow-xl">
-        <div className="mb-5 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <ChildlyLogo size="sm" showText={false} />
-            <div>
-              <Link
-                href="/"
-                className="text-lg font-extrabold text-stone-900 hover:text-amber-700"
-              >
-                childly Parent Account
-              </Link>
-              <p className="text-xs text-stone-500">
-                Sign in to manage trusted channels &amp; filters
-              </p>
-            </div>
-          </div>
+    <div className="flex min-h-screen flex-col bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40">
+      <SiteHeader />
 
-          <Link
-            href="/watch"
-            className="inline-flex items-center gap-1 rounded-full border border-stone-200 px-3 py-1.5 text-xs font-bold text-stone-600 hover:bg-stone-50"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Kids Mode
-          </Link>
-        </div>
+      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:py-12">
+        <div className="w-full max-w-md rounded-3xl border border-amber-200 bg-white p-6 shadow-xl sm:p-7">
+          <div className="mb-5 text-center">
+            <div className="mb-2.5 inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-bold text-amber-800">
+              <Lock className="h-3.5 w-3.5 text-amber-600" />
+              PIN-Protected Parent Hub
+            </div>
+            <h1 className="text-xl font-extrabold tracking-tight text-stone-900">
+              {mode === "login"
+                ? "Parent Account Login"
+                : mode === "register"
+                  ? "Create Parent Account"
+                  : mode === "verify"
+                    ? "Verify Your Email"
+                    : "Reset Parent Password"}
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-stone-500">
+              Manage trusted YouTube channels, 7-day themes, languages, and screen-time limits.
+            </p>
+          </div>
 
         {(mode === "login" || mode === "register") && (
           <div className="mb-5 grid grid-cols-2 gap-1.5 rounded-2xl bg-stone-100 p-1">
@@ -480,7 +477,10 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
           Each parent account keeps its own private Trusted YouTube Channels,
           Weekly Schedule, and Blocklist rules.
         </p>
-      </div>
+        </div>
+      </main>
+
+      <SiteFooter />
     </div>
   );
 }

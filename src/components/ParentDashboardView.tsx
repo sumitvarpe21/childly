@@ -39,6 +39,7 @@ import { ParentAuthCard } from "./ParentAuthCard";
 import { ParentOnboardingWizard } from "./ParentOnboardingWizard";
 import { PinLockModal } from "./PinLockModal";
 import { SiteFooter } from "./SiteFooter";
+import { SiteHeader } from "./SiteHeader";
 
 interface SettingsData {
   dailyClipLimit: number;
@@ -649,10 +650,14 @@ export function ParentDashboardView() {
 
   if (authStatus === "checking") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FFFBF2]">
-        <p className="text-sm font-semibold text-stone-500">
-          Checking Parent session...
-        </p>
+      <div className="flex min-h-screen flex-col bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40">
+        <SiteHeader />
+        <main className="flex flex-1 items-center justify-center px-4 py-12">
+          <p className="text-sm font-semibold text-stone-500">
+            Checking Parent session...
+          </p>
+        </main>
+        <SiteFooter />
       </div>
     );
   }
@@ -670,21 +675,27 @@ export function ParentDashboardView() {
 
   if (authStatus === "pin_locked") {
     return (
-      <PinLockModal
-        inline
-        isOpen
-        title="Parent Dashboard Locked"
-        subtitle={
-          parentUser
-            ? `Signed in as ${parentUser.email} • Enter your PIN`
-            : "Enter your 4–6 digit Kids-Lock PIN"
-        }
-        onSuccess={() => {
-          setAuthStatus("authorized");
-          loadBootstrap();
-        }}
-        onSignOut={handleSignOut}
-      />
+      <div className="flex min-h-screen flex-col bg-gradient-to-b from-amber-50 via-[#FFFBF2] to-emerald-50/40">
+        <SiteHeader />
+        <main className="flex flex-1 items-center justify-center px-4 py-8 sm:py-12">
+          <PinLockModal
+            inline
+            isOpen
+            title="Parent Dashboard Locked"
+            subtitle={
+              parentUser
+                ? `Signed in as ${parentUser.email} • Enter your PIN`
+                : "Enter your 4–6 digit Kids-Lock PIN"
+            }
+            onSuccess={() => {
+              setAuthStatus("authorized");
+              loadBootstrap();
+            }}
+            onSignOut={handleSignOut}
+          />
+        </main>
+        <SiteFooter />
+      </div>
     );
   }
 

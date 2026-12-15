@@ -194,7 +194,7 @@ export function PinLockModal({
 
   if (inline) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-amber-50 to-orange-50/40 p-4">
+      <div className="flex w-full items-center justify-center py-2">
         {card}
       </div>
     );
