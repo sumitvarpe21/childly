@@ -214,7 +214,7 @@ export function TryDemoTrigger({
               <div className="flex items-center gap-2.5">
                 <ChildlyLogo size="sm" interactive={false} />
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                  Step {step} of 2 · 60s Setup
+                  Step {step} of 2 · Feed Setup
                 </span>
               </div>
               <button
@@ -309,7 +309,7 @@ export function TryDemoTrigger({
                   type="submit"
                   className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-3 text-sm font-extrabold text-white shadow-md transition hover:from-amber-600 hover:to-orange-600"
                 >
-                  Next: 60-Second Feed Setup
+                  Next: Feed Setup
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </form>

@@ -45,7 +45,7 @@ export function ParentAuthCard({ onSuccess }: ParentAuthCardProps) {
         }
         setMode("register");
         setInfo(
-          "Your 60-second demo preferences are ready — create your Parent Account and verify your email to keep them."
+          "Your demo feed preferences are ready — create your Parent Account and verify your email to keep them."
         );
       }
     } catch {

@@ -132,7 +132,7 @@ export function ParentOnboardingWizard({
           </span>
           <div>
             <h2 className="text-sm font-extrabold text-stone-900 sm:text-base">
-              60-Second Family Setup (Step {step} of 3)
+              Family Feed Setup (Step {step} of 3)
             </h2>
             <p className="text-[11px] text-stone-500">
               Personalize Kids Mode once—change anytime later.
