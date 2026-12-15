@@ -17,6 +17,7 @@ export async function GET(req: NextRequest) {
 
   let liveDiscoveryEnabled = true;
   let trustedChannelsOnly = false;
+  let onboardingCompleted = false;
   let dailyMinutesLimit = 0;
   let dailySecondsWatched = 0;
   const todayKey = getLocalDateKey();
@@ -26,6 +27,7 @@ export async function GET(req: NextRequest) {
       select: {
         liveDiscoveryEnabled: true,
         trustedChannelsOnly: true,
+        onboardingCompleted: true,
         dailyMinutesLimit: true,
         dailyWatchDate: true,
         dailySecondsWatched: true,
@@ -34,6 +36,7 @@ export async function GET(req: NextRequest) {
     if (user) {
       liveDiscoveryEnabled = user.liveDiscoveryEnabled;
       trustedChannelsOnly = user.trustedChannelsOnly;
+      onboardingCompleted = user.onboardingCompleted;
       dailyMinutesLimit = user.dailyMinutesLimit;
       dailySecondsWatched =
         user.dailyWatchDate === todayKey ? user.dailySecondsWatched : 0;
@@ -46,6 +49,7 @@ export async function GET(req: NextRequest) {
     dailySecondsWatched,
     liveDiscoveryEnabled,
     trustedChannelsOnly,
+    onboardingCompleted,
     testDayOverride: deviceTestDay,
     effectiveDay: deviceTestDay ?? liveDay,
     liveDay,
@@ -66,6 +70,7 @@ export async function PUT(req: NextRequest) {
     const updates: {
       liveDiscoveryEnabled?: boolean;
       trustedChannelsOnly?: boolean;
+      onboardingCompleted?: boolean;
       dailyMinutesLimit?: number;
       pinCode?: string;
     } = {};
@@ -76,6 +81,10 @@ export async function PUT(req: NextRequest) {
 
     if (body.trustedChannelsOnly !== undefined) {
       updates.trustedChannelsOnly = Boolean(body.trustedChannelsOnly);
+    }
+
+    if (body.onboardingCompleted !== undefined) {
+      updates.onboardingCompleted = Boolean(body.onboardingCompleted);
     }
 
     if (body.dailyMinutesLimit !== undefined) {
@@ -118,6 +127,7 @@ export async function PUT(req: NextRequest) {
           : 0,
       liveDiscoveryEnabled: updated.liveDiscoveryEnabled,
       trustedChannelsOnly: updated.trustedChannelsOnly,
+      onboardingCompleted: updated.onboardingCompleted,
       testDayOverride: deviceTestDay,
       effectiveDay: deviceTestDay ?? liveDay,
       liveDay,

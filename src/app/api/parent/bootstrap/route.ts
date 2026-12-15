@@ -1,3 +1,4 @@
+import { isRazorpayConfigured } from "@/lib/billing";
 import { isEmailDeliveryConfigured } from "@/lib/email-delivery";
 import { MAX_TRUSTED_CHANNELS } from "@/lib/youtube-channels";
 import { NextRequest, NextResponse } from "next/server";
@@ -136,6 +137,8 @@ export async function GET(req: NextRequest) {
       name: user.name,
       email: user.email,
       emailVerified: user.emailVerified,
+      planTier: user.planTier,
+      planExpiresAt: user.planExpiresAt,
     },
     settings: {
       dailyClipLimit: 0,
@@ -144,7 +147,9 @@ export async function GET(req: NextRequest) {
         user.dailyWatchDate === watchDate ? user.dailySecondsWatched : 0,
       liveDiscoveryEnabled: user.liveDiscoveryEnabled,
       trustedChannelsOnly: user.trustedChannelsOnly,
+      onboardingCompleted: user.onboardingCompleted,
       emailDeliveryConfigured: isEmailDeliveryConfigured(),
+      paymentsConfigured: isRazorpayConfigured(),
       testDayOverride: deviceTestDay,
       effectiveDay,
       liveDay,

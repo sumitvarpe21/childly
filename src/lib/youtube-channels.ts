@@ -4,12 +4,13 @@ import {
   hasDisallowedScript,
   LiveShortItem,
 } from "./live-shorts";
-import {
-  ActiveBlockRule,
-  evaluateVideoEligibility,
-  ScheduleFilterConfig,
-} from "./filter-engine";
+import { ActiveBlockRule, evaluateVideoEligibility, ScheduleFilterConfig } from "./filter-engine";
 import { parseYouTubeChannelInput } from "./video-url";
+import {
+  isYouTubeApiConfigured,
+  lookupYouTubeChannelViaApi,
+  searchYouTubeShortsViaApi,
+} from "./youtube-api";
 
 export const MAX_TRUSTED_CHANNELS = 5;
 
@@ -132,6 +133,17 @@ export async function resolveYouTubeChannel(
     // Keep parsed fallback if YouTube fetch timed out transiently
   }
 
+  // Official YouTube Data API v3 fallback if HTML scrape timed out or omitted channelId
+  if ((!channelId || channelTitle === "YouTube Channel") && isYouTubeApiConfigured()) {
+    const apiMeta = await lookupYouTubeChannelViaApi({ handle, channelId });
+    if (apiMeta) {
+      channelId = apiMeta.channelId;
+      handle = apiMeta.handle ?? handle;
+      channelTitle = apiMeta.channelTitle;
+      canonicalUrl = apiMeta.channelUrl;
+    }
+  }
+
   return {
     channelId,
     handle,
@@ -164,12 +176,22 @@ async function fetchSingleChannelShorts(
     if (!res.ok) return [];
 
     const html = await res.text();
-    const extracted = extractShortsFromHtml(
+    let extracted = extractShortsFromHtml(
       html,
       theme,
       "ENGLISH",
       channel.channelTitle
     ).slice(0, 30);
+
+    if (extracted.length === 0 && channel.channelId && isYouTubeApiConfigured()) {
+      extracted = await searchYouTubeShortsViaApi({
+        channelId: channel.channelId,
+        maxResults: 20,
+        theme,
+        language: "ENGLISH",
+        defaultCreatorName: channel.channelTitle,
+      });
+    }
 
     if (extracted.length > 0) {
       channelShortsCache.set(cacheKey, {
@@ -179,6 +201,15 @@ async function fetchSingleChannelShorts(
     }
     return extracted;
   } catch {
+    if (channel.channelId && isYouTubeApiConfigured()) {
+      return searchYouTubeShortsViaApi({
+        channelId: channel.channelId,
+        maxResults: 20,
+        theme,
+        language: "ENGLISH",
+        defaultCreatorName: channel.channelTitle,
+      });
+    }
     return [];
   }
 }

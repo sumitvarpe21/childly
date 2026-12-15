@@ -4,6 +4,10 @@ import {
   ScheduleFilterConfig,
 } from "./filter-engine";
 import { prisma } from "./prisma";
+import {
+  isYouTubeApiConfigured,
+  searchYouTubeShortsViaApi,
+} from "./youtube-api";
 
 export interface LiveShortItem {
   id: string;
@@ -594,8 +598,33 @@ async function fetchLiveShortsForQuery(
     if (!res.ok) return [];
 
     const html = await res.text();
-    return extractShortsFromHtml(html, theme, language).slice(0, 20);
+    const htmlItems = extractShortsFromHtml(html, theme, language).slice(0, 20);
+    if (htmlItems.length >= 4 || !isYouTubeApiConfigured()) {
+      return htmlItems;
+    }
+
+    const apiItems = await searchYouTubeShortsViaApi({
+      query: filteredQuery,
+      maxResults: 15,
+      theme,
+      language,
+    });
+    if (apiItems.length === 0) return htmlItems;
+
+    const seen = new Set(htmlItems.map((i) => i.externalId));
+    return [
+      ...htmlItems,
+      ...apiItems.filter((i) => !seen.has(i.externalId)),
+    ].slice(0, 20);
   } catch {
+    if (isYouTubeApiConfigured()) {
+      return searchYouTubeShortsViaApi({
+        query: `${query} -podcast -movie -review -trailer -mystery -boxoffice`,
+        maxResults: 15,
+        theme,
+        language,
+      });
+    }
     return [];
   }
 }

@@ -47,6 +47,12 @@ export default function LandingPage() {
 
           <div className="flex items-center gap-2.5">
             <Link
+              href="/pricing"
+              className="hidden rounded-full px-3 py-2 text-xs font-bold text-stone-600 transition hover:bg-amber-50 hover:text-amber-800 sm:inline-flex"
+            >
+              Pricing
+            </Link>
+            <Link
               href="/contact"
               className="hidden rounded-full px-3 py-2 text-xs font-bold text-stone-600 transition hover:bg-amber-50 hover:text-amber-800 sm:inline-flex"
             >

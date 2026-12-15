@@ -18,6 +18,9 @@ export function SiteFooter() {
           <Link href="/parent" className="hover:text-amber-700">
             Parent Hub
           </Link>
+          <Link href="/pricing" className="hover:text-amber-700">
+            Pricing
+          </Link>
           <Link href="/privacy" className="hover:text-amber-700">
             Privacy
           </Link>

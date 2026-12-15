@@ -27,6 +27,10 @@ import {
   formatRemainingShort,
   mergeElapsedWatchSeconds,
 } from "../screen-time";
+import {
+  computePlanExpiry,
+  verifyRazorpayPaymentSignature,
+} from "../billing";
 import { buildStarterSeedData } from "../seed-data";
 import {
   evaluateVideoEligibility,
@@ -439,4 +443,38 @@ test("screen-time status and daily rollover reset work accurately", () => {
   });
   assert.equal(nextDay.watchDate, "2026-12-15");
   assert.equal(nextDay.totalSeconds, 20);
+});
+
+test("Razorpay signature verification and plan expiry calculation work accurately", async () => {
+  const crypto = await import("node:crypto");
+  const secret = "test_rzp_secret_123";
+  const orderId = "order_Abc123";
+  const paymentId = "pay_Xyz987";
+  const sig = crypto
+    .createHmac("sha256", secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest("hex");
+
+  assert.equal(
+    verifyRazorpayPaymentSignature({
+      orderId,
+      paymentId,
+      signature: sig,
+      secret,
+    }),
+    true
+  );
+  assert.equal(
+    verifyRazorpayPaymentSignature({
+      orderId,
+      paymentId,
+      signature: `${sig.slice(0, -2)}00`,
+      secret,
+    }),
+    false
+  );
+
+  const t0 = 1_700_000_000_000;
+  const expiry = computePlanExpiry(null, "PRO_MONTHLY", t0);
+  assert.equal(expiry.getTime(), t0 + 30 * 24 * 60 * 60 * 1000);
 });

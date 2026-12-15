@@ -17,6 +17,9 @@ model ParentUser {
   emailVerifiedAt      DateTime?
   liveDiscoveryEnabled Boolean          @default(true)
   trustedChannelsOnly  Boolean          @default(false)
+  onboardingCompleted  Boolean          @default(false)
+  planTier             String           @default("FREE")
+  planExpiresAt        DateTime?
   dailyMinutesLimit    Int              @default(0)
   dailyWatchDate       String           @default("")
   dailySecondsWatched  Int              @default(0)
@@ -29,6 +32,7 @@ model ParentUser {
   viewerSessions       ViewerSession[]
   trustedChannels      TrustedChannel[]
   authTokens           AuthToken[]
+  subscriptions        SubscriptionOrder[]
 }
 
 model AuthToken {
@@ -184,4 +188,20 @@ model ContactMessage {
   details   String   @default("")
   message   String
   createdAt DateTime @default(now())
+}
+
+model SubscriptionOrder {
+  id                String     @id @default(cuid())
+  parentId          String
+  parent            ParentUser @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  planCode          String
+  amountPaise       Int
+  currency          String     @default("INR")
+  razorpayOrderId   String     @unique
+  razorpayPaymentId String?
+  status            String     @default("CREATED") // "CREATED" | "PAID" | "FAILED"
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  @@index([parentId])
 }

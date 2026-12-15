@@ -36,6 +36,7 @@ import {
 } from "@/lib/screen-time";
 import { ChildlyLogo } from "./ChildlyLogo";
 import { ParentAuthCard } from "./ParentAuthCard";
+import { ParentOnboardingWizard } from "./ParentOnboardingWizard";
 import { PinLockModal } from "./PinLockModal";
 import { SiteFooter } from "./SiteFooter";
 
@@ -45,7 +46,9 @@ interface SettingsData {
   dailySecondsWatched?: number;
   liveDiscoveryEnabled: boolean;
   trustedChannelsOnly: boolean;
+  onboardingCompleted?: boolean;
   emailDeliveryConfigured?: boolean;
+  paymentsConfigured?: boolean;
   testDayOverride: DayOfWeek | null;
   effectiveDay: DayOfWeek;
   liveDay: DayOfWeek;
@@ -118,7 +121,10 @@ export function ParentDashboardView() {
     name: string;
     email: string;
     emailVerified?: boolean;
+    planTier?: string;
+    planExpiresAt?: string | null;
   } | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
   const [verifyCodeInput, setVerifyCodeInput] = useState("");
   const [sendingVerify, setSendingVerify] = useState(false);
   const [submittingVerify, setSubmittingVerify] = useState(false);
@@ -188,6 +194,9 @@ export function ParentDashboardView() {
       const data = await res.json();
       setParentUser(data.user ?? null);
       setSettings(data.settings);
+      if (data.settings && data.settings.onboardingCompleted === false) {
+        setShowOnboarding(true);
+      }
       setSchedules(data.schedules ?? []);
       setTrustedChannels(data.trustedChannels ?? []);
       setMaxTrustedChannels(data.maxTrustedChannels ?? 5);
@@ -267,6 +276,7 @@ export function ParentDashboardView() {
   async function handleUpdateSettings(patch: {
     liveDiscoveryEnabled?: boolean;
     trustedChannelsOnly?: boolean;
+    onboardingCompleted?: boolean;
     dailyMinutesLimit?: number;
     newPinCode?: string;
   }) {
@@ -315,6 +325,53 @@ export function ParentDashboardView() {
     }
     if (patch.newPinCode) setNewPinInput("");
     showToast("ok", "Settings saved.");
+  }
+
+  async function handleQuickAddChannelFromWizard(input: string): Promise<boolean> {
+    const res = await fetch("/api/channels", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channelInput: input }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast("err", data.error || "Could not add YouTube channel.");
+      return false;
+    }
+    setTrustedChannels((prev) => [data.channel, ...prev]);
+    showToast("ok", `Added ${data.channel.channelTitle}.`);
+    return true;
+  }
+
+  async function handleCompleteOnboarding(result: {
+    allowedLanguages: string[];
+    trustedChannelsOnly: boolean;
+    dailyMinutesLimit: number;
+  }) {
+    const schRes = await fetch("/api/schedules", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ allowedLanguages: result.allowedLanguages }),
+    });
+    if (schRes.ok) {
+      const schData = await schRes.json();
+      if (Array.isArray(schData.schedules)) {
+        setSchedules(schData.schedules);
+      }
+    }
+    await handleUpdateSettings({
+      trustedChannelsOnly: result.trustedChannelsOnly,
+      dailyMinutesLimit: result.dailyMinutesLimit,
+      onboardingCompleted: true,
+    });
+    setSettings((prev) =>
+      prev ? { ...prev, onboardingCompleted: true } : prev
+    );
+  }
+
+  async function handleSkipOnboarding() {
+    setShowOnboarding(false);
+    await handleUpdateSettings({ onboardingCompleted: true });
   }
 
   async function handleResetTodayWatchCount() {
@@ -664,6 +721,12 @@ export function ParentDashboardView() {
                 <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                   Parent Dashboard
                 </span>
+                <Link
+                  href="/pricing"
+                  className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-200"
+                >
+                  {parentUser?.planTier === "PRO" ? "Family Pro ✓" : "Free Beta"}
+                </Link>
                 {parentUser && (
                   <span className="hidden rounded-full bg-stone-100 px-2.5 py-0.5 text-[11px] font-semibold text-stone-600 sm:inline">
                     {parentUser.name} ({parentUser.email})
@@ -764,6 +827,22 @@ export function ParentDashboardView() {
               </form>
             )}
           </div>
+        )}
+
+        {showOnboarding && settings && (
+          <ParentOnboardingWizard
+            initialLanguages={
+              schedules[0]?.allowedLanguages ?? ["MARATHI", "HINDI", "ENGLISH"]
+            }
+            initialTrustedOnly={settings.trustedChannelsOnly}
+            initialDailyMinutes={settings.dailyMinutesLimit ?? 0}
+            channels={trustedChannels}
+            defaultChannelsCount={defaultChannelsCount}
+            onAddChannel={handleQuickAddChannelFromWizard}
+            onSyncDefaults={handleSyncDefaultChannels}
+            onComplete={handleCompleteOnboarding}
+            onSkip={handleSkipOnboarding}
+          />
         )}
 
         {/* Quick Controls Strip */}
