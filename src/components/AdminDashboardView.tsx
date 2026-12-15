@@ -1170,7 +1170,7 @@ export function AdminDashboardView() {
                   onChange={(e) => setDefaultChannelInput(e.target.value)}
                   placeholder="Paste YouTube channel URL, @handle, or Short link (e.g. @DeepthiAcademy)"
                   required
-                  className="min-w-[240px] flex-1 rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs outline-none focus:border-amber-400 focus:bg-white disabled:opacity-60"
+                  className="w-full min-w-0 rounded-2xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs outline-none focus:border-amber-400 focus:bg-white disabled:opacity-60 sm:flex-1"
                 />
                 <button
                   type="submit"
@@ -1189,11 +1189,11 @@ export function AdminDashboardView() {
                   No default trusted channels configured yet.
                 </p>
               ) : (
-                <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                   {data?.globalTrustedChannels.map((ch) => (
                     <div
                       key={ch.id}
-                      className="rounded-2xl border border-stone-200 bg-stone-50 p-3"
+                      className="min-w-0 w-full overflow-hidden rounded-2xl border border-stone-200 bg-stone-50 p-3"
                     >
                       {editingDefaultId === ch.id ? (
                         <form

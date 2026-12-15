@@ -612,7 +612,7 @@ export function ParentDashboardView() {
   ).length;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FFFBF2]">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#FFFBF2]">
       {toast && (
         <div
           className={`fixed bottom-5 right-5 z-50 rounded-2xl px-4 py-3 text-xs font-bold text-white shadow-lg ${
@@ -686,7 +686,7 @@ export function ParentDashboardView() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-16 pt-6">
+      <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 pb-16 pt-6">
         {parentUser && parentUser.emailVerified === false && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-amber-300 bg-amber-50 px-5 py-3.5 shadow-sm">
             <div className="flex items-start gap-2.5">
@@ -982,7 +982,7 @@ export function ParentDashboardView() {
                       ? `Limit of ${maxTrustedChannels} custom channels reached — edit or remove a custom channel`
                       : "e.g. @DeepthiAcademy or https://www.youtube.com/@DeepthiAcademy or Short URL"
                   }
-                  className="min-w-[240px] flex-1 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 outline-none focus:border-amber-500 disabled:opacity-60"
+                  className="w-full min-w-0 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-900 outline-none focus:border-amber-500 disabled:opacity-60 sm:flex-1"
                 />
                 <button
                   type="submit"
@@ -1015,14 +1015,14 @@ export function ParentDashboardView() {
                 </p>
               </div>
             ) : (
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {trustedChannels.map((ch) => {
                   const isEditing = editingChannelId === ch.id;
                   const isPaused = ch.isActive === false;
                   return (
                     <div
                       key={ch.id}
-                      className={`rounded-3xl border bg-white p-4 shadow-sm ${
+                      className={`min-w-0 w-full overflow-hidden rounded-3xl border bg-white p-4 shadow-sm ${
                         isPaused
                           ? "border-stone-200 opacity-75"
                           : "border-stone-200"
@@ -1079,7 +1079,7 @@ export function ParentDashboardView() {
                           </div>
                         </form>
                       ) : (
-                        <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0 flex-1">
                             <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                               <span
@@ -1102,11 +1102,11 @@ export function ParentDashboardView() {
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
                               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-50 text-red-600">
                                 <Youtube className="h-4 w-4" />
                               </span>
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <h3 className="truncate text-sm font-bold text-stone-900">
                                   {ch.channelTitle}
                                 </h3>
@@ -1128,7 +1128,7 @@ export function ParentDashboardView() {
                             </a>
                           </div>
 
-                          <div className="flex shrink-0 flex-col gap-1.5">
+                          <div className="flex shrink-0 flex-wrap gap-1.5 sm:flex-col">
                             <button
                               type="button"
                               onClick={() => {
