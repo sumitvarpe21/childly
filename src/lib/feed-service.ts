@@ -18,6 +18,7 @@ import {
   fetchShortsForTrustedChannels,
   StoredTrustedChannel,
 } from "./youtube-channels";
+import { computeScreenTimeStatus } from "./screen-time";
 import { prisma } from "./prisma";
 
 export interface FeedVideoItem {
@@ -51,6 +52,8 @@ export interface KidsFeedPayload {
     description: string;
   } | null;
   clipsWatchedToday: number;
+  dailyMinutesLimit: number;
+  dailySecondsWatched: number;
   limitReached: boolean;
   totalCatalogCount: number;
   filteredOutCount: number;
@@ -142,6 +145,10 @@ export async function buildKidsFeedData(params: {
   let activeParentId: string | null = null;
   let liveDiscoveryEnabled = true;
   let trustedChannelsOnly = false;
+  let dailyMinutesLimit = 0;
+  let dailySecondsWatched = 0;
+
+  const watchDate = getLocalDateKey();
 
   if (accountUserId) {
     const user = await prisma.parentUser.findUnique({
@@ -150,16 +157,25 @@ export async function buildKidsFeedData(params: {
         id: true,
         liveDiscoveryEnabled: true,
         trustedChannelsOnly: true,
+        dailyMinutesLimit: true,
+        dailyWatchDate: true,
+        dailySecondsWatched: true,
       },
     });
     if (user) {
       activeParentId = user.id;
       liveDiscoveryEnabled = user.liveDiscoveryEnabled;
       trustedChannelsOnly = user.trustedChannelsOnly;
+      dailyMinutesLimit = user.dailyMinutesLimit;
+      dailySecondsWatched =
+        user.dailyWatchDate === watchDate ? user.dailySecondsWatched : 0;
     }
   }
 
-  const watchDate = getLocalDateKey();
+  const screenTime = computeScreenTimeStatus(
+    dailyMinutesLimit,
+    dailySecondsWatched
+  );
 
   let schedule: (ScheduleFilterConfig & { dayOfWeek: string }) | null = null;
   let allVideos: FilterableVideo[] = [];
@@ -267,7 +283,7 @@ export async function buildKidsFeedData(params: {
   }
 
   let trustedItems: FeedVideoItem[] = [];
-  if (trustedChannels.length > 0 && schedule) {
+  if (!screenTime.limitReached && trustedChannels.length > 0 && schedule) {
     const allowedLanguages = parseJsonStringArray(schedule.allowedLanguages);
     const themes = parseJsonStringArray(schedule.themes);
     const primaryTheme = themes[0] || "Trusted Channels";
@@ -291,6 +307,7 @@ export async function buildKidsFeedData(params: {
   let liveSafetyFiltered = 0;
 
   if (
+    !screenTime.limitReached &&
     !strictTrustedMode &&
     includeLiveDiscovery &&
     liveDiscoveryEnabled &&
@@ -325,13 +342,15 @@ export async function buildKidsFeedData(params: {
     liveSafetyFiltered = discovered.safetyFilteredCount;
   }
 
-  const interleaved = strictTrustedMode
-    ? diversifyFeedOrder(trustedItems)
-    : diversifyFeedOrder([
-        ...trustedItems,
-        ...catalogItems,
-        ...shuffleArray(liveItems),
-      ]);
+  const interleaved = screenTime.limitReached
+    ? []
+    : strictTrustedMode
+      ? diversifyFeedOrder(trustedItems)
+      : diversifyFeedOrder([
+          ...trustedItems,
+          ...catalogItems,
+          ...shuffleArray(liveItems),
+        ]);
 
   return {
     effectiveDay,
@@ -351,7 +370,9 @@ export async function buildKidsFeedData(params: {
         }
       : null,
     clipsWatchedToday,
-    limitReached: false,
+    dailyMinutesLimit: screenTime.dailyMinutesLimit,
+    dailySecondsWatched: screenTime.dailySecondsWatched,
+    limitReached: screenTime.limitReached,
     totalCatalogCount: allVideos.length,
     filteredOutCount:
       allVideos.length - eligibleCatalog.length + liveSafetyFiltered,

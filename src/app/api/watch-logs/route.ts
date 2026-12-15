@@ -7,6 +7,10 @@ import {
 import { getDayOfWeekFromDate, getLocalDateKey } from "@/lib/constants";
 import { evaluateVideoEligibility } from "@/lib/filter-engine";
 import { prisma } from "@/lib/prisma";
+import {
+  computeScreenTimeStatus,
+  mergeElapsedWatchSeconds,
+} from "@/lib/screen-time";
 
 export const dynamic = "force-dynamic";
 
@@ -189,6 +193,67 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export async function PATCH(req: NextRequest) {
+  try {
+    const account = getLoggedInAccount(req);
+    if (!account) {
+      return NextResponse.json({ logged: false, skipped: "anonymous" });
+    }
+
+    const body = await req.json().catch(() => ({}));
+    const rawDelta = Math.floor(Number(body?.addSeconds ?? 0));
+    const addSeconds = Math.max(0, Math.min(120, Number.isFinite(rawDelta) ? rawDelta : 0));
+    const watchDate = getLocalDateKey();
+
+    const user = await prisma.parentUser.findUnique({
+      where: { id: account.userId },
+      select: {
+        id: true,
+        dailyMinutesLimit: true,
+        dailyWatchDate: true,
+        dailySecondsWatched: true,
+      },
+    });
+    if (!user) {
+      return NextResponse.json({ logged: false, skipped: "missing_user" });
+    }
+
+    const merged = mergeElapsedWatchSeconds({
+      storedDate: user.dailyWatchDate,
+      storedSeconds: user.dailySecondsWatched,
+      todayDate: watchDate,
+      deltaSeconds: addSeconds,
+    });
+
+    if (addSeconds > 0 || user.dailyWatchDate !== watchDate) {
+      await prisma.parentUser.update({
+        where: { id: user.id },
+        data: {
+          dailyWatchDate: merged.watchDate,
+          dailySecondsWatched: merged.totalSeconds,
+        },
+      });
+    }
+
+    const status = computeScreenTimeStatus(
+      user.dailyMinutesLimit,
+      merged.totalSeconds
+    );
+    return NextResponse.json({
+      logged: true,
+      watchDate,
+      dailyMinutesLimit: status.dailyMinutesLimit,
+      dailySecondsWatched: status.dailySecondsWatched,
+      limitReached: status.limitReached,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Failed to sync screen time." },
+      { status: 400 }
+    );
+  }
+}
+
 export async function DELETE(req: NextRequest) {
   const auth = await requireAuthenticatedParent(req);
   if (auth.status !== "AUTHORIZED" || !auth.user) {
@@ -199,8 +264,17 @@ export async function DELETE(req: NextRequest) {
   }
 
   const watchDate = getLocalDateKey();
-  await prisma.watchLog.deleteMany({
-    where: { parentId: auth.user.id, watchDate },
-  });
+  await prisma.$transaction([
+    prisma.watchLog.deleteMany({
+      where: { parentId: auth.user.id, watchDate },
+    }),
+    prisma.parentUser.update({
+      where: { id: auth.user.id },
+      data: {
+        dailyWatchDate: watchDate,
+        dailySecondsWatched: 0,
+      },
+    }),
+  ]);
   return NextResponse.json({ reset: true, watchDate });
 }

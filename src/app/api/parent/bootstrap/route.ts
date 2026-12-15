@@ -139,6 +139,9 @@ export async function GET(req: NextRequest) {
     },
     settings: {
       dailyClipLimit: 0,
+      dailyMinutesLimit: user.dailyMinutesLimit,
+      dailySecondsWatched:
+        user.dailyWatchDate === watchDate ? user.dailySecondsWatched : 0,
       liveDiscoveryEnabled: user.liveDiscoveryEnabled,
       trustedChannelsOnly: user.trustedChannelsOnly,
       emailDeliveryConfigured: isEmailDeliveryConfigured(),
@@ -156,6 +159,9 @@ export async function GET(req: NextRequest) {
       watchDate,
       effectiveDay,
       clipsWatchedToday: formattedTodayLogs.length,
+      dailyMinutesLimit: user.dailyMinutesLimit,
+      dailySecondsWatched:
+        user.dailyWatchDate === watchDate ? user.dailySecondsWatched : 0,
       todayLogs: formattedTodayLogs,
       recentLogs: formattedTodayLogs,
     },

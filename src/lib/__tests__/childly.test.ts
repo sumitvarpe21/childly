@@ -21,6 +21,12 @@ import {
   hashVerificationToken,
   verifyVerificationTokenHash,
 } from "../email-delivery";
+import {
+  computeScreenTimeStatus,
+  formatMinutesWatched,
+  formatRemainingShort,
+  mergeElapsedWatchSeconds,
+} from "../screen-time";
 import { buildStarterSeedData } from "../seed-data";
 import {
   evaluateVideoEligibility,
@@ -398,4 +404,39 @@ test("verification token generation and HMAC verification work per email and pur
     verifyVerificationTokenHash("parent@example.com", "VERIFY_EMAIL", "000000", hash),
     code === "000000"
   );
+});
+
+test("screen-time status and daily rollover reset work accurately", () => {
+  const unlimited = computeScreenTimeStatus(0, 1800);
+  assert.equal(unlimited.isUnlimited, true);
+  assert.equal(unlimited.limitReached, false);
+  assert.equal(unlimited.remainingSeconds, null);
+
+  const partial = computeScreenTimeStatus(15, 600); // 10m used of 15m
+  assert.equal(partial.isUnlimited, false);
+  assert.equal(partial.limitReached, false);
+  assert.equal(partial.remainingSeconds, 300);
+  assert.equal(formatRemainingShort(partial.remainingSeconds!), "5m left");
+  assert.equal(formatMinutesWatched(600), "10m");
+
+  const reached = computeScreenTimeStatus(15, 900);
+  assert.equal(reached.limitReached, true);
+  assert.equal(reached.remainingSeconds, 0);
+
+  const sameDay = mergeElapsedWatchSeconds({
+    storedDate: "2026-12-15",
+    storedSeconds: 120,
+    todayDate: "2026-12-15",
+    deltaSeconds: 30,
+  });
+  assert.equal(sameDay.totalSeconds, 150);
+
+  const nextDay = mergeElapsedWatchSeconds({
+    storedDate: "2026-12-14",
+    storedSeconds: 900,
+    todayDate: "2026-12-15",
+    deltaSeconds: 20,
+  });
+  assert.equal(nextDay.watchDate, "2026-12-15");
+  assert.equal(nextDay.totalSeconds, 20);
 });

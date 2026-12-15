@@ -21,6 +21,7 @@ import {
   MailCheck,
   Pencil,
   RefreshCw,
+  Clock,
 } from "lucide-react";
 import {
   CHARACTER_THEMES,
@@ -29,6 +30,10 @@ import {
   DayOfWeek,
   LANGUAGES,
 } from "@/lib/constants";
+import {
+  formatMinutesWatched,
+  SCREEN_TIME_PRESETS,
+} from "@/lib/screen-time";
 import { ChildlyLogo } from "./ChildlyLogo";
 import { ParentAuthCard } from "./ParentAuthCard";
 import { PinLockModal } from "./PinLockModal";
@@ -36,6 +41,8 @@ import { SiteFooter } from "./SiteFooter";
 
 interface SettingsData {
   dailyClipLimit: number;
+  dailyMinutesLimit?: number;
+  dailySecondsWatched?: number;
   liveDiscoveryEnabled: boolean;
   trustedChannelsOnly: boolean;
   emailDeliveryConfigured?: boolean;
@@ -94,6 +101,8 @@ interface WatchSummary {
   watchDate: string;
   effectiveDay: DayOfWeek;
   clipsWatchedToday: number;
+  dailyMinutesLimit?: number;
+  dailySecondsWatched?: number;
   todayLogs: WatchLogItem[];
   recentLogs: WatchLogItem[];
 }
@@ -258,6 +267,7 @@ export function ParentDashboardView() {
   async function handleUpdateSettings(patch: {
     liveDiscoveryEnabled?: boolean;
     trustedChannelsOnly?: boolean;
+    dailyMinutesLimit?: number;
     newPinCode?: string;
   }) {
     if (settings) {
@@ -268,6 +278,9 @@ export function ParentDashboardView() {
           : {}),
         ...(patch.trustedChannelsOnly !== undefined
           ? { trustedChannelsOnly: patch.trustedChannelsOnly }
+          : {}),
+        ...(patch.dailyMinutesLimit !== undefined
+          ? { dailyMinutesLimit: patch.dailyMinutesLimit }
           : {}),
       });
     }
@@ -288,20 +301,32 @@ export function ParentDashboardView() {
             ...prev,
             liveDiscoveryEnabled: data.liveDiscoveryEnabled,
             trustedChannelsOnly: data.trustedChannelsOnly,
+            dailyMinutesLimit: data.dailyMinutesLimit,
+            dailySecondsWatched: data.dailySecondsWatched,
           }
         : data
     );
+    if (patch.dailyMinutesLimit !== undefined) {
+      setWatchSummary((prev) =>
+        prev
+          ? { ...prev, dailyMinutesLimit: data.dailyMinutesLimit }
+          : prev
+      );
+    }
     if (patch.newPinCode) setNewPinInput("");
     showToast("ok", "Settings saved.");
   }
 
   async function handleResetTodayWatchCount() {
     setWatchSummary((prev) =>
-      prev ? { ...prev, clipsWatchedToday: 0, todayLogs: [] } : prev
+      prev
+        ? { ...prev, clipsWatchedToday: 0, dailySecondsWatched: 0, todayLogs: [] }
+        : prev
     );
+    setSettings((prev) => (prev ? { ...prev, dailySecondsWatched: 0 } : prev));
     const res = await fetch("/api/watch-logs", { method: "DELETE" });
     if (res.ok) {
-      showToast("ok", "Today's watch activity cleared.");
+      showToast("ok", "Today's watch activity and timer cleared.");
     }
   }
 
@@ -743,9 +768,9 @@ export function ParentDashboardView() {
 
         {/* Quick Controls Strip */}
         {settings && (
-          <section className="mb-6 grid gap-3 rounded-3xl border border-amber-200 bg-white p-4 shadow-sm md:grid-cols-3">
+          <section className="mb-6 grid grid-cols-1 gap-3 rounded-3xl border border-amber-200 bg-white p-4 shadow-sm md:grid-cols-2 lg:grid-cols-4">
             {/* Per-Device Test Day Simulator */}
-            <div className="rounded-2xl bg-amber-50/70 p-3.5">
+            <div className="min-w-0 rounded-2xl bg-amber-50/70 p-3.5">
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-stone-800">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-amber-600" />
                 Test-Day Simulator (This Device Only)
@@ -770,7 +795,7 @@ export function ParentDashboardView() {
             </div>
 
             {/* YouTube Shorts Feed Mode */}
-            <div className="rounded-2xl bg-emerald-50/70 p-3.5">
+            <div className="min-w-0 rounded-2xl bg-emerald-50/70 p-3.5">
               <label className="mb-1.5 flex items-center justify-between text-xs font-bold text-stone-800">
                 <span>YouTube Shorts Feed Mode</span>
                 <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
@@ -825,8 +850,47 @@ export function ParentDashboardView() {
               </p>
             </div>
 
+            {/* Optional Daily Screen-Time Limit */}
+            <div className="min-w-0 rounded-2xl bg-indigo-50/70 p-3.5">
+              <label className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold text-stone-800">
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                  Daily Screen-Time Limit
+                </span>
+                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                  {(settings.dailyMinutesLimit ?? 0) > 0
+                    ? `${settings.dailyMinutesLimit}m / day`
+                    : "Unlimited"}
+                </span>
+              </label>
+              <select
+                value={settings.dailyMinutesLimit ?? 0}
+                onChange={(e) =>
+                  handleUpdateSettings({
+                    dailyMinutesLimit: Number(e.target.value),
+                  })
+                }
+                className="w-full rounded-xl border border-indigo-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 outline-none focus:border-indigo-500"
+              >
+                {SCREEN_TIME_PRESETS.map((mins) => (
+                  <option key={mins} value={mins}>
+                    {mins === 0 ? "Unlimited (Off)" : `${mins} minutes / day`}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-stone-500">
+                Watched today:{" "}
+                <strong className="text-stone-700">
+                  {formatMinutesWatched(settings.dailySecondsWatched ?? 0)}
+                </strong>
+                {(settings.dailyMinutesLimit ?? 0) > 0
+                  ? ` of ${settings.dailyMinutesLimit}m`
+                  : " (no timer lock)"}
+              </p>
+            </div>
+
             {/* Update Parent PIN */}
-            <div className="rounded-2xl bg-stone-50 p-3.5">
+            <div className="min-w-0 rounded-2xl bg-stone-50 p-3.5">
               <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-stone-800">
                 <KeyRound className="h-3.5 w-3.5 text-stone-600" />
                 Change Parent PIN (4–6 digits)
@@ -1442,10 +1506,12 @@ export function ParentDashboardView() {
               </div>
               <div className="rounded-3xl border border-emerald-200 bg-white p-4 shadow-sm">
                 <p className="text-xs font-bold text-stone-500">
-                  Watch Allowance
+                  Time Watched Today
                 </p>
                 <p className="mt-1 text-2xl font-extrabold text-emerald-700">
-                  Unlimited (Filtered)
+                  {(settings?.dailyMinutesLimit ?? 0) > 0
+                    ? `${formatMinutesWatched(watchSummary.dailySecondsWatched ?? 0)} / ${settings?.dailyMinutesLimit}m`
+                    : `${formatMinutesWatched(watchSummary.dailySecondsWatched ?? 0)} (Unlimited)`}
                 </p>
               </div>
               <div className="flex items-center justify-between rounded-3xl border border-stone-200 bg-white p-4 shadow-sm">

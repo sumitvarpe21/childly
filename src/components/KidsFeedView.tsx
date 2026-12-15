@@ -11,9 +11,14 @@ import {
   VolumeX,
   Play,
   Pause,
+  Clock,
 } from "lucide-react";
 import { DAY_LABELS, getDayOfWeekFromDate } from "@/lib/constants";
 import type { FeedVideoItem, KidsFeedPayload } from "@/lib/feed-service";
+import {
+  computeScreenTimeStatus,
+  formatRemainingShort,
+} from "@/lib/screen-time";
 import { ChildlyLogo } from "./ChildlyLogo";
 import { PinLockModal } from "./PinLockModal";
 
@@ -84,6 +89,10 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
   const [tapFeedback, setTapFeedback] = useState<"play" | "pause" | null>(null);
   const [inAppBrowser, setInAppBrowser] = useState(false);
   const [showBrowserAudioHint, setShowBrowserAudioHint] = useState(false);
+  const [secondsWatchedToday, setSecondsWatchedToday] = useState<number>(
+    initialFeed?.dailySecondsWatched ?? 0
+  );
+  const pendingSecondsRef = useRef<number>(0);
 
   // Live follow-your-finger vertical drag state
   const [dragOffsetY, setDragOffsetY] = useState(0);
@@ -161,6 +170,13 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         });
         const data: KidsFeedPayload = await res.json();
         setFeed(data);
+        if (typeof data.dailySecondsWatched === "number") {
+          setSecondsWatchedToday((prev) =>
+            data.limitReached
+              ? Math.max(prev, data.dailySecondsWatched)
+              : data.dailySecondsWatched
+          );
+        }
 
         const freshOnly = (data.videos ?? []).filter(
           (v) => !seenSetRef.current.has(v.externalId)
@@ -310,6 +326,74 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     fetchMoreLiveClips,
   ]);
 
+  const dailyMinutesLimit = feed?.dailyMinutesLimit ?? 0;
+  const screenTime = computeScreenTimeStatus(
+    dailyMinutesLimit,
+    secondsWatchedToday
+  );
+  const timeLimitReached = Boolean(feed?.limitReached || screenTime.limitReached);
+
+  const flushPendingWatchSeconds = useCallback(() => {
+    if (!feed?.isParentLoggedIn || pendingSecondsRef.current <= 0) return;
+    const delta = pendingSecondsRef.current;
+    pendingSecondsRef.current = 0;
+    fetch("/api/watch-logs", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ addSeconds: delta }),
+      keepalive: true,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.dailySecondsWatched === "number") {
+          setSecondsWatchedToday((prev) => Math.max(prev, d.dailySecondsWatched));
+        }
+      })
+      .catch(() => {});
+  }, [feed?.isParentLoggedIn]);
+
+  // Active daily screen-time ticker (only runs when parent configured dailyMinutesLimit > 0)
+  useEffect(() => {
+    if (
+      dailyMinutesLimit <= 0 ||
+      timeLimitReached ||
+      loading ||
+      videos.length === 0
+    ) {
+      return;
+    }
+
+    const timer = setInterval(() => {
+      if (isPausedRef.current || document.hidden) return;
+      pendingSecondsRef.current += 1;
+      setSecondsWatchedToday((prev) => prev + 1);
+      if (pendingSecondsRef.current >= 20) {
+        flushPendingWatchSeconds();
+      }
+    }, 1000);
+
+    const onVisibilityOrUnload = () => {
+      if (document.hidden) {
+        flushPendingWatchSeconds();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityOrUnload);
+    window.addEventListener("pagehide", flushPendingWatchSeconds);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityOrUnload);
+      window.removeEventListener("pagehide", flushPendingWatchSeconds);
+      flushPendingWatchSeconds();
+    };
+  }, [
+    dailyMinutesLimit,
+    timeLimitReached,
+    loading,
+    videos.length,
+    flushPendingWatchSeconds,
+  ]);
+
   const currentVideo = videos[currentIndex] ?? null;
   activeVideoIdRef.current = currentVideo?.id ?? null;
 
@@ -402,6 +486,16 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     },
     []
   );
+
+  // Pause & mute video immediately whenever daily screen-time limit is reached
+  useEffect(() => {
+    if (!timeLimitReached) return;
+    flushPendingWatchSeconds();
+    isPausedRef.current = true;
+    setIsPaused(true);
+    sendYouTubeCommand("pauseVideo");
+    sendYouTubeCommand("mute");
+  }, [timeLimitReached, flushPendingWatchSeconds, sendYouTubeCommand]);
 
   // Initialize single persistent YouTube iframe once on client & detect in-app WebViews (Instagram, FB, etc.)
   useEffect(() => {
@@ -711,6 +805,16 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
     markSeen(currentVideo.externalId);
 
     if (feed?.isParentLoggedIn) {
+      const flushSecs = pendingSecondsRef.current;
+      pendingSecondsRef.current = 0;
+      if (flushSecs > 0) {
+        fetch("/api/watch-logs", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ addSeconds: flushSecs }),
+          keepalive: true,
+        }).catch(() => {});
+      }
       fetch("/api/watch-logs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -936,7 +1040,21 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {currentVideo?.platform === "YOUTUBE" && !fallbackActive && (
+            {dailyMinutesLimit > 0 && screenTime.remainingSeconds !== null && (
+              <span
+                title={`Daily screen-time limit: ${dailyMinutesLimit} min`}
+                className={`flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold shadow-sm ${
+                  timeLimitReached
+                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                    : "border-stone-200 bg-white text-stone-700"
+                }`}
+              >
+                <Clock className="h-3 w-3 text-amber-600" />
+                {formatRemainingShort(screenTime.remainingSeconds)}
+              </span>
+            )}
+
+            {!timeLimitReached && currentVideo?.platform === "YOUTUBE" && !fallbackActive && (
               <button
                 type="button"
                 onClick={handleToggleMute}
@@ -1021,7 +1139,37 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
           </div>
         )}
 
-        {!loading && videos.length === 0 && (
+        {timeLimitReached && (
+          <div className="mx-auto max-w-md rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-lg">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-600">
+              <Clock className="h-7 w-7" />
+            </div>
+            <h2 className="text-xl font-extrabold text-stone-900">
+              Time&apos;s Up for Today!
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-stone-600">
+              Great watching today! Your parent set a daily limit of{" "}
+              <strong>{dailyMinutesLimit} minutes</strong>. Come back
+              tomorrow—or ask a parent to unlock with their PIN.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (feed?.isParentLoggedIn) {
+                  setPinModalOpen(true);
+                } else {
+                  router.push("/parent");
+                }
+              }}
+              className="mt-5 inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-amber-600"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Parent PIN Unlock
+            </button>
+          </div>
+        )}
+
+        {!timeLimitReached && !loading && videos.length === 0 && (
           <div className="mx-auto max-w-md rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-md">
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-600">
               <Shield className="h-7 w-7" />
@@ -1052,7 +1200,7 @@ export function KidsFeedView({ initialFeed }: KidsFeedViewProps) {
         )}
 
         {/* Full-Screen 9:16 Single-Player Sliding Stage + Clean Footer Bar BELOW Frame */}
-        {!loading && currentVideo && (
+        {!timeLimitReached && !loading && currentVideo && (
           <div className="flex w-full max-w-[405px] flex-col items-center">
             <div
               ref={stageRef}

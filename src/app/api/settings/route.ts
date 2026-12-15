@@ -4,8 +4,9 @@ import {
   getLoggedInAccount,
   requireAuthenticatedParent,
 } from "@/lib/auth";
-import { getDayOfWeekFromDate } from "@/lib/constants";
+import { getDayOfWeekFromDate, getLocalDateKey } from "@/lib/constants";
 import { prisma } from "@/lib/prisma";
+import { MAX_SCREEN_TIME_MINUTES } from "@/lib/screen-time";
 
 export const dynamic = "force-dynamic";
 
@@ -16,19 +17,33 @@ export async function GET(req: NextRequest) {
 
   let liveDiscoveryEnabled = true;
   let trustedChannelsOnly = false;
+  let dailyMinutesLimit = 0;
+  let dailySecondsWatched = 0;
+  const todayKey = getLocalDateKey();
   if (account) {
     const user = await prisma.parentUser.findUnique({
       where: { id: account.userId },
-      select: { liveDiscoveryEnabled: true, trustedChannelsOnly: true },
+      select: {
+        liveDiscoveryEnabled: true,
+        trustedChannelsOnly: true,
+        dailyMinutesLimit: true,
+        dailyWatchDate: true,
+        dailySecondsWatched: true,
+      },
     });
     if (user) {
       liveDiscoveryEnabled = user.liveDiscoveryEnabled;
       trustedChannelsOnly = user.trustedChannelsOnly;
+      dailyMinutesLimit = user.dailyMinutesLimit;
+      dailySecondsWatched =
+        user.dailyWatchDate === todayKey ? user.dailySecondsWatched : 0;
     }
   }
 
   return NextResponse.json({
     dailyClipLimit: 0,
+    dailyMinutesLimit,
+    dailySecondsWatched,
     liveDiscoveryEnabled,
     trustedChannelsOnly,
     testDayOverride: deviceTestDay,
@@ -51,6 +66,7 @@ export async function PUT(req: NextRequest) {
     const updates: {
       liveDiscoveryEnabled?: boolean;
       trustedChannelsOnly?: boolean;
+      dailyMinutesLimit?: number;
       pinCode?: string;
     } = {};
 
@@ -60,6 +76,19 @@ export async function PUT(req: NextRequest) {
 
     if (body.trustedChannelsOnly !== undefined) {
       updates.trustedChannelsOnly = Boolean(body.trustedChannelsOnly);
+    }
+
+    if (body.dailyMinutesLimit !== undefined) {
+      const mins = Math.floor(Number(body.dailyMinutesLimit));
+      if (!Number.isFinite(mins) || mins < 0 || mins > MAX_SCREEN_TIME_MINUTES) {
+        return NextResponse.json(
+          {
+            error: `Daily screen-time limit must be between 0 (Unlimited) and ${MAX_SCREEN_TIME_MINUTES} minutes.`,
+          },
+          { status: 400 }
+        );
+      }
+      updates.dailyMinutesLimit = mins;
     }
 
     if (body.newPinCode !== undefined && body.newPinCode !== "") {
@@ -82,6 +111,11 @@ export async function PUT(req: NextRequest) {
     const deviceTestDay = getDeviceTestDay(req);
     return NextResponse.json({
       dailyClipLimit: 0,
+      dailyMinutesLimit: updated.dailyMinutesLimit,
+      dailySecondsWatched:
+        updated.dailyWatchDate === getLocalDateKey()
+          ? updated.dailySecondsWatched
+          : 0,
       liveDiscoveryEnabled: updated.liveDiscoveryEnabled,
       trustedChannelsOnly: updated.trustedChannelsOnly,
       testDayOverride: deviceTestDay,
